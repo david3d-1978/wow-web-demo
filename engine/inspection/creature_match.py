@@ -13,6 +13,14 @@ from engine.inspection.creature_skins import display_index
 from engine.formats.binary import pair, table, u
 
 SLOTS = (11, 12, 13, 5)
+
+# The optional listfile normally identifies the body, body flame and wing flame.
+# Match the exact bad DB2 row so corrected or different builds stay untouched.
+FLAME_REPAIRS = {
+    (512303, 38370, (512371, 512374, 512302)): (512367, 512370, 512373),
+    (512819, 38244, (513946, 512370, 513946)): (513946, 512370, 512373),
+}
+
 # Non-obvious relatives found by comparing UV faces across the installation.
 # These are candidates, not assignments. Check the actual meshes on every build.
 RELATIVES = {
@@ -316,8 +324,8 @@ def candidates(db, fid, parts, types, defaults, glow):
 
     records = display_index().get(fid, {})
     # A flame texture can be mistaken for the body and the fixed feather
-    # mask for a replacement wing (e.g. display 38370). Only repair a set
-    # when local filenames confirm the three roles across multiple colors.
+    # mask for a replacement wing (e.g. display 38370). Prefer evidence from
+    # the current installation when it has a complete set of named textures.
     flame_sets = []
     if slots == [11, 12, 13] and path.startswith("creature/"):
         folder, _, filename = path.rpartition("/")
@@ -329,12 +337,18 @@ def candidates(db, fid, parts, types, defaults, glow):
         )
         if len(flame_sets) < 2:
             flame_sets = []
+    repairs = []
     for row, (display, model) in records.items():
+        if not flame_sets and slots == [11, 12, 13]:
+            replacement = FLAME_REPAIRS.get((fid, display, row[:3]))
+            if replacement:
+                repairs.append(replacement)
+                continue
         if flame_sets and (row[0] in {r[1] for r in flame_sets} or row[0] == row[2]):
             continue
         add(dict(zip(SLOTS, row)), "DB2", display, model)
     direct = len(options)
-    for values in flame_sets:
+    for values in flame_sets + repairs:
         add(dict(zip(slots, values)), "材质配对")
     add(defaults, "项目配置")
     preferred = tuple(defaults.get(s) for s in slots)

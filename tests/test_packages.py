@@ -140,8 +140,20 @@ def exercise(name, folder, env):
                 assert "actors" in json.loads(get("data/world.json"))
                 assert get("game.js")
             else:
-                assert json.loads(get("api/status"))["cache"]["limit"] > 0
-                assert len(get("api/model?id=512303")) > 4096
+                status = json.loads(get("api/status"))
+                assert not status["hasList"] and status["cache"]["limit"] > 0
+                # A fresh installation has no optional community listfile.
+                for fid, body in ((512303, 512367), (512819, 513946)):
+                    raw = get(f"api/model?id={fid}")
+                    assert len(raw) > 4096
+                    header = json.loads(raw[4 : 4 + int.from_bytes(raw[:4], "little")])
+                    purple = header["palettes"][2]
+                    assert purple["source"] == "材质配对"
+                    assert purple["textures"] == {
+                        "11": body,
+                        "12": 512370,
+                        "13": 512373,
+                    }
                 assert get("app.js") and get("three/OrbitControls.js")
                 assert not (Path(env["LOCALAPPDATA"]) / "GoldshireDemo").exists()
         finally:
