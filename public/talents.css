@@ -1,0 +1,409 @@
+#toggleTalents {
+  background: #171414 url(/data/talent.webp) center/100% 100% no-repeat;
+}
+#inventoryKeys #toggleTalents.unspent {
+  border-color: #fbd563;
+  box-shadow: 0 0 9px #ffb629;
+}
+#talentBadge:not(:empty) {
+  background: #16100d;
+  border: 1px solid #e4bc68;
+  border-radius: 50%;
+  padding: 2px 5px;
+  color: #ffdb60;
+}
+.number.healing {
+  color: #94ff62;
+  -webkit-text-stroke: 1px #19440a;
+}
+#talents {
+  width: 854px;
+  height: 550px;
+  top: calc(50% - 290px);
+  left: 50%;
+  transform: translateX(-50%);
+  transform-origin: top center;
+  padding: 0 13px;
+  z-index: 6;
+  border: 3px ridge #b29760;
+  border-radius: 10px;
+  background: #171513 url(/data/ui136531.webp) center/187% 150%;
+  box-shadow:
+    0 0 0 2px #221810,
+    0 14px 38px #000c,
+    inset 0 0 14px #000;
+}
+#talents header {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  height: 49px;
+  margin: 0 -12px 10px;
+  padding: 0 11px;
+  background: linear-gradient(#4a3b29, #241c16cc);
+  border-bottom: 1px solid #b18c54;
+  font:
+    bold 19px SimSun,
+    serif;
+  letter-spacing: 1.5px;
+}
+#talents header small {
+  letter-spacing: 0;
+}
+#talentBalance {
+  margin-left: auto;
+  font: 14px 'Microsoft YaHei';
+  letter-spacing: 0;
+}
+#talentBalance b {
+  font: bold 22px Georgia;
+  color: #ffea7a;
+  margin-left: 6px;
+}
+#talents .dismiss {
+  position: relative;
+}
+#trees {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 9px;
+}
+#trees article {
+  position: relative;
+  height: 351px;
+  border: 2px ridge #aa8653;
+  border-radius: 5px;
+  box-shadow:
+    inset 0 0 21px #000,
+    0 2px 4px #000a;
+  background-size: cover;
+  background-position: center;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  grid-template-rows: 37px 100px 100px 100px;
+}
+#trees h3 {
+  margin: 0;
+  position: relative;
+  grid-column: span 2;
+  text-align: center;
+  background: linear-gradient(#171411f5, #130c0999);
+  border-bottom: 1px solid #bc965890;
+  font:
+    bold 19px/35px SimSun,
+    serif;
+  letter-spacing: 4px;
+  color: #ffe29a;
+}
+#trees h3 span {
+  position: absolute;
+  right: 12px;
+  font: 13px/35px 'Microsoft YaHei';
+  letter-spacing: 0;
+  color: #ffe7a7;
+}
+#trees button {
+  position: relative;
+  margin: auto;
+  width: 112px;
+  height: 82px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 7px;
+  text-shadow:
+    0 1px 2px black,
+    0 0 4px black;
+}
+#trees button:last-child {
+  grid-column: span 2;
+}
+#trees i {
+  display: block;
+  position: relative;
+  width: 50px;
+  height: 50px;
+  border: 3px ridge #9b814e;
+  border-radius: 6px;
+  box-shadow:
+    0 0 0 2px #170f09,
+    0 3px 6px #000a;
+}
+#trees img {
+  width: 100%;
+  height: 100%;
+  border-radius: 3px;
+}
+#trees b {
+  position: absolute;
+  right: -12px;
+  bottom: -7px;
+  background: #150f08 url(/data/talentRank.webp) center/224% 224% no-repeat;
+  border: 1px solid #a2804d;
+  border-radius: 5px;
+  padding: 1px 4px;
+  font: bold 13px/16px Georgia;
+  color: #ffe8ac;
+}
+#trees button span {
+  color: #fff2c5;
+  font-size: 13px;
+  line-height: 19px;
+  background: linear-gradient(90deg, transparent, #120c07c9 15%, #120c07c9 85%, transparent);
+  padding: 0 14px;
+}
+#trees .locked img {
+  filter: grayscale(1) brightness(0.65);
+}
+#trees .locked :is(b, span) {
+  color: #c5bba6;
+}
+#trees .ready i {
+  border-color: #84e350;
+}
+#trees .ready b {
+  color: #89ff69;
+}
+#trees .pending i {
+  box-shadow:
+    0 0 0 2px #fbe788,
+    0 0 15px #ffab18;
+}
+#trees .complete i {
+  border-color: #ffc33d;
+}
+#trees .complete b {
+  color: #ffdf48;
+}
+#trees button:hover i,
+#trees button:focus-visible i {
+  outline: 2px solid #fff3b9;
+  filter: brightness(1.16);
+}
+#trees button:nth-of-type(n + 3)::before {
+  content: '';
+  position: absolute;
+  top: -21px;
+  left: calc(50% - 3px);
+  width: 4px;
+  height: 22px;
+  border: 1px solid #18120d;
+  background: linear-gradient(90deg, #624120, #ffe875, #96612f);
+}
+#trees button:last-child::before {
+  top: -20px;
+  left: calc(50% - 68px);
+  width: 132px;
+  height: 8px;
+  border: solid #dab252;
+  border-width: 0 3px 3px;
+  background: none;
+  filter: drop-shadow(0 1px 1px black);
+}
+#trees button:nth-of-type(n + 3)::after {
+  content: '';
+  position: absolute;
+  top: -10px;
+  left: calc(50% - 8px);
+  width: 16px;
+  height: 16px;
+  background: url(/data/arrows.webp) -8px -8px;
+  filter: drop-shadow(0 2px 1px #150e03);
+}
+#trees button.locked::before,
+#trees button.locked::after {
+  filter: grayscale(1) brightness(0.72);
+}
+#talentDetail {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  margin-top: 9px;
+  padding: 8px 15px;
+  height: 74px;
+  background: #0d0b0cbf;
+  border: 1px inset #957549;
+  border-radius: 5px;
+  font-size: 13px;
+}
+#talentDetail img {
+  width: 44px;
+  height: 44px;
+  border: 2px ridge #d6b365;
+  border-radius: 5px;
+}
+#talentDetail div {
+  flex: 1;
+}
+#talentDetail p {
+  margin: 5px 0 0;
+  line-height: 18px;
+  color: #f6e2b8;
+}
+#talentDetail b {
+  color: #ffe07b;
+  font-size: 15px;
+}
+#talentDetail small {
+  float: right;
+  font-size: 13px;
+  color: #ffcd88;
+}
+#talents footer {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  height: 49px;
+}
+#talentHint {
+  margin-right: auto;
+  font-size: 13px;
+  color: #ffe4a4;
+}
+#talents footer button,
+#resetTalents,
+#resetPrompt button {
+  color: #ffe7a3;
+  font-size: 13px;
+  min-width: 100px;
+  line-height: 28px;
+  background: url(/data/quest-button.webp) center/100% 100%;
+  text-shadow: 0 1px 2px #160900;
+}
+#talents footer button:disabled,
+#resetPrompt button:disabled {
+  filter: grayscale(0.96) brightness(0.67);
+  cursor: default;
+}
+#talents footer button:enabled:hover,
+#resetTalents:hover,
+#resetPrompt button:enabled:hover {
+  filter: brightness(1.32);
+}
+#trainingIntro {
+  top: 49px;
+}
+#training #resetTalents {
+  position: absolute;
+  top: 84px;
+  left: 96px;
+  line-height: 25px;
+}
+#resetPrompt:not([hidden]) {
+  position: absolute;
+  inset: 0;
+  background: #090705a6;
+  display: grid;
+  place-items: center;
+  z-index: 1;
+}
+#resetPrompt article {
+  width: 346px;
+  text-align: center;
+  border: 3px ridge #cbad71;
+  border-radius: 7px;
+  background: linear-gradient(#30241d, #141114);
+  padding: 16px 20px;
+  box-shadow: 0 7px 24px black;
+  font-size: 14px;
+  line-height: 1.65;
+}
+#resetPrompt h3 {
+  margin: 0;
+  color: #ffd75c;
+}
+#resetCost {
+  color: #ffce78;
+  margin-bottom: 14px;
+}
+#resetPrompt button {
+  margin: 0 5px;
+}
+#pages.compact {
+  top: 110px;
+  gap: 2px 7px;
+}
+#pages.compact button {
+  height: 52px;
+}
+#pages.compact img {
+  width: 39px;
+  height: 39px;
+}
+#skills.expanded {
+  gap: 7px;
+}
+#skills.expanded .icon {
+  width: 50px;
+  height: 50px;
+}
+@media (max-width: 1270px) {
+  #inventoryKeys {
+    right: 14px;
+    gap: 6px;
+  }
+  #inventoryKeys button {
+    width: 40px;
+    height: 40px;
+  }
+  #skills.expanded .icon {
+    width: 46px;
+    height: 46px;
+  }
+}
+@media (max-width: 1110px) {
+  #inventoryKeys {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    right: 12px;
+    bottom: 13px;
+  }
+  #bag {
+    bottom: 113px;
+  }
+}
+@media (max-width: 945px) {
+  #skills.expanded {
+    gap: 4px;
+  }
+  #skills.expanded .icon {
+    width: 5.9vw;
+    height: 5.9vw;
+  }
+  #skills.expanded .caption {
+    display: none;
+  }
+  #skills.expanded .skill {
+    grid-template-rows: auto;
+  }
+  #inventoryKeys {
+    bottom: 125px;
+  }
+  #bag {
+    right: 108px;
+  }
+}
+@media (max-width: 885px), (max-height: 700px) {
+  #talents {
+    top: 9%;
+    transform: translateX(-50%) scale(0.86);
+  }
+}
+@media (max-width: 750px), (max-height: 545px) {
+  #talents {
+    top: 5%;
+    transform: translateX(-50%) scale(0.72);
+  }
+}
+@media (max-width: 630px) {
+  #talents {
+    top: 7%;
+    transform: translateX(-50%) scale(0.55);
+  }
+}
+@media (max-width: 480px) {
+  #talents {
+    transform: translateX(-50%) scale(0.42);
+  }
+}

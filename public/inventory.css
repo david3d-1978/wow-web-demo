@@ -1,0 +1,432 @@
+/* The legacy backpack texture contains 16 wells on a 41.5px pitch. */
+.window,
+#itemInfo,
+#inventoryKeys,
+#lootToast {
+  position: absolute;
+}
+.window {
+  pointer-events: auto;
+  z-index: 4;
+}
+.window header {
+  color: #ffda78;
+  font-weight: bold;
+  font-size: 16px;
+}
+.window header small {
+  font-weight: 400;
+  font-size: 12px;
+  color: #edd9ad;
+}
+.window .dismiss {
+  position: absolute;
+  background: center/170% no-repeat url(/data/ui130832.webp);
+  width: 28px;
+  height: 28px;
+  padding: 0;
+}
+.window .dismiss:hover {
+  filter: brightness(1.4);
+}
+#sheet {
+  width: 420px;
+  left: 24px;
+  top: 116px;
+  border: 3px ridge #b99a63;
+  border-radius: 10px;
+  padding: 0 12px 8px;
+  background: #171516 url(/data/ui136531.webp) center/194% 150%;
+  box-shadow:
+    0 0 0 2px #241d18,
+    0 8px 25px #000a,
+    inset 0 0 18px #000;
+}
+#sheet header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 48px;
+  margin: 0 -12px 9px;
+  padding: 0 12px;
+  border-bottom: 1px solid #9e7c41;
+  background: linear-gradient(#433628, #211d1ae0);
+}
+.classIcon {
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  border: 2px ridge #d6b663;
+  background: center/cover url(/data/ui130914.webp);
+  box-shadow: 0 1px 4px #000;
+}
+#sheet .dismiss {
+  top: 9px;
+  right: 8px;
+}
+.outfit {
+  display: flex;
+  gap: 9px;
+}
+#wearLeft,
+#wearRight {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+#fitting {
+  position: relative;
+  flex: 1;
+  border: 1px solid #ae883f;
+  background: url(/data/dressing.webp) center/cover;
+  border-radius: 4px;
+  overflow: hidden;
+  box-shadow: inset 0 0 28px #050405bf;
+}
+#doll {
+  display: block;
+  cursor: grab;
+  touch-action: none;
+  width: 100%;
+  height: 300px;
+}
+#doll:active {
+  cursor: grabbing;
+}
+.rotate {
+  position: absolute;
+  bottom: 0;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  background: linear-gradient(transparent, #181412ee);
+  font-size: 11px;
+  color: #f6e8c8;
+}
+.rotate button {
+  font-size: 13px;
+  padding: 4px 6px;
+}
+.itemButton {
+  position: relative;
+  display: block;
+  padding: 0;
+  background-size: cover;
+  width: 51px;
+  height: 51px;
+  border-radius: 5px;
+}
+.itemButton[data-item] {
+  border: 2px solid var(--quality);
+  box-shadow:
+    0 0 0 2px #100c08,
+    0 0 6px #000b;
+  overflow: hidden;
+}
+.itemButton img {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.itemButton:hover,
+.itemButton:focus-visible {
+  outline: 2px solid #ffdd85;
+  filter: brightness(1.2);
+}
+.itemButton b {
+  position: absolute;
+  bottom: 1px;
+  right: 3px;
+  text-shadow:
+    0 1px 3px black,
+    1px 1px 2px black;
+  color: white;
+  font: bold 16px Georgia;
+}
+#stats {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 7px 20px;
+  background: #0c0d0e9e;
+  border: 1px solid #715735;
+  border-radius: 4px;
+  padding: 9px 13px;
+  margin: 11px 0 8px;
+  color: #f7cd77;
+  font-size: 13px;
+}
+#stats strong {
+  float: right;
+  color: white;
+  font: bold 15px Georgia;
+}
+#sheet footer {
+  text-align: center;
+  font-size: 12px;
+  color: #d6c7af;
+}
+#bag {
+  right: 24px;
+  bottom: 92px;
+  width: 288px;
+  height: 384px;
+  background: url(/data/ui130981.webp) right top / 384px 384px no-repeat;
+  filter: drop-shadow(2px 6px 8px #000a);
+}
+#bag header {
+  position: absolute;
+  top: 12px;
+  left: 72px;
+  width: 177px;
+  line-height: 27px;
+  text-align: center;
+}
+#bag header small {
+  padding-left: 10px;
+}
+#bag .dismiss {
+  right: 10px;
+  top: 11px;
+}
+#bag p {
+  position: absolute;
+  top: 59px;
+  left: 30px;
+  width: 236px;
+  margin: 0;
+  text-align: center;
+  color: #edddbd;
+  font: 13px/25px 'Microsoft YaHei';
+}
+#bagSlots {
+  display: grid;
+  position: absolute;
+  left: 24px;
+  top: 96px;
+  width: 249px;
+  height: 246px;
+  grid-template-columns: repeat(4, 1fr);
+  grid-template-rows: repeat(4, 1fr);
+  place-items: center;
+}
+#bagSlots .itemButton {
+  width: 53px;
+  height: 53px;
+}
+#coins {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  top: 344px;
+  left: 31px;
+  width: 234px;
+  height: 24px;
+}
+#coins span,
+.money span {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: 9px;
+  font: bold 15px Georgia;
+  color: white;
+}
+.coin {
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  background: url(/data/ui136496.webp);
+}
+.c1 {
+  background-position: -16px 0;
+}
+.c2 {
+  background-position: -32px 0;
+}
+#itemInfo {
+  pointer-events: none;
+  z-index: 7;
+  width: 212px;
+  border: 1px solid #b7a279;
+  box-shadow:
+    0 0 0 2px #13131c,
+    0 6px 15px #0009;
+  background: linear-gradient(#111928f7, #080b16f7);
+  padding: 11px 13px;
+  border-radius: 6px;
+  font-size: 13px;
+  line-height: 1.65;
+  color: white;
+}
+#itemInfo strong {
+  display: block;
+  font-size: 16px;
+}
+#itemInfo small {
+  display: block;
+  color: #e2cdb2;
+  margin-top: 6px;
+}
+#itemInfo footer {
+  color: #ffdc83;
+  border-top: 1px solid #695b45;
+  padding-top: 5px;
+  margin-top: 7px;
+}
+#itemInfo em {
+  float: right;
+  font-style: normal;
+}
+.up {
+  color: #57ef65;
+}
+.loss {
+  color: #ff7766;
+}
+#itemInfo .itemSlot {
+  color: #ccc6bc;
+  margin-bottom: 5px;
+}
+#inventoryKeys {
+  right: 28px;
+  bottom: 20px;
+  display: flex;
+  gap: 9px;
+}
+#inventoryKeys button {
+  position: relative;
+  width: 52px;
+  height: 52px;
+  border: 2px ridge #d0ac67;
+  border-radius: 7px;
+  background-size: cover;
+  box-shadow:
+    0 0 0 2px #302016,
+    0 3px 9px #0009;
+}
+#inventoryKeys button:hover,
+#inventoryKeys button[aria-expanded='true'] {
+  filter: brightness(1.2);
+  box-shadow: 0 0 8px gold;
+}
+#inventoryKeys kbd {
+  position: absolute;
+  right: -12px;
+  top: -5px;
+  line-height: 16px;
+  padding: 0 4px;
+}
+#inventoryKeys b {
+  position: absolute;
+  bottom: 0;
+  right: 1px;
+  color: white;
+  font: bold 15px Georgia;
+  text-shadow:
+    0 1px 2px #000,
+    0 0 5px #000;
+}
+#toggleSheet {
+  background-image: url(/data/ui130914.webp);
+}
+#toggleBag {
+  background-image: url(/data/ui133633.webp);
+}
+.pickup {
+  position: absolute;
+  transform: translate(-50%, -100%);
+  font: bold 14px 'Microsoft YaHei';
+  color: #ffe18d;
+  background: linear-gradient(90deg, transparent, #281908dd 20% 80%, transparent);
+  text-shadow: 0 1px 2px black;
+  white-space: nowrap;
+  padding: 4px 15px;
+}
+.pickup i {
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  vertical-align: middle;
+  background: url(/data/ui136496.webp);
+  margin-right: 5px;
+  filter: drop-shadow(0 0 4px gold);
+}
+.pickup:hover {
+  color: #fff;
+}
+#lootToast {
+  left: 50%;
+  transform: translateX(-50%);
+  top: 18%;
+  padding: 8px 24px;
+  border-top: 1px solid #d6ae64;
+  border-bottom: 1px solid #d6ae64;
+  background: linear-gradient(to right, transparent, #101010e6 12% 88%, transparent);
+}
+#lootToast:not([hidden]) {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+}
+#lootToast img {
+  width: 42px;
+  border: 1px solid #d5b564;
+  border-radius: 5px;
+}
+.money {
+  margin-top: 4px;
+  text-align: right;
+}
+#controls {
+  z-index: 8;
+}
+@media (max-height: 680px) {
+  #sheet {
+    transform: scale(0.85);
+    transform-origin: top left;
+    top: 104px;
+  }
+  #bag {
+    transform: scale(0.9);
+    transform-origin: bottom right;
+  }
+}
+@media (max-width: 800px) {
+  #sheet {
+    left: 10px;
+    transform: scale(0.8);
+    transform-origin: top left;
+  }
+  #bag {
+    right: 9px;
+    transform: scale(0.82);
+    transform-origin: bottom right;
+  }
+  #inventoryKeys {
+    right: 14px;
+    bottom: 22px;
+    flex-direction: column;
+  }
+  #inventoryKeys button {
+    width: 39px;
+    height: 39px;
+  }
+  #bag {
+    bottom: 132px;
+  }
+}
+@media (max-width: 620px) {
+  #sheet {
+    top: 92px;
+    transform: scale(0.7);
+  }
+  #bag {
+    z-index: 5;
+  }
+  #inventoryKeys {
+    bottom: 125px;
+  }
+}

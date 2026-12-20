@@ -1,0 +1,38 @@
+{
+  "type": "module",
+  "dependencies": {
+    "playwright-core": "^1.56.1",
+    "three": "^0.180.0"
+  },
+  "scripts": {
+    "start": "node server.mjs",
+    "configure": "node python.mjs wow_client.py",
+    "assets": "node python.mjs prepare.py",
+    "test:config": "node python.mjs -m unittest test_client",
+    "test:smoke": "node smoke.mjs",
+    "test": "node smoke.mjs && node targeting-test.mjs && node wmo-test.mjs && node city-test.mjs && node combat-test.mjs && node warrior-test.mjs && node inventory-test.mjs && node quest-test.mjs && node trade-test.mjs && node training-test.mjs && node talent-test.mjs && node frost-test.mjs && node hogger-test.mjs && node might-test.mjs && node mount-test.mjs && node flight-test.mjs && node free-flight-test.mjs && node westfall-test.mjs && node hideout-test.mjs && node deadmines-test.mjs && node stream-test.mjs && node atlas-test.mjs && npm run test:assets",
+    "test:assets": "node python.mjs -m unittest test_client test_cache && node asset-test.mjs",
+    "test:atlas": "node atlas-test.mjs",
+    "test:mounts": "node mount-test.mjs",
+    "test:stream": "node stream-test.mjs",
+    "test:might": "node might-test.mjs",
+    "test:hogger": "node hogger-test.mjs",
+    "test:targeting": "node targeting-test.mjs",
+    "test:frost": "node frost-test.mjs",
+    "test:city": "node city-test.mjs",
+    "test:free-flight": "node free-flight-test.mjs",
+    "test:hideout": "node hideout-test.mjs",
+    "test:deadmines": "node deadmines-test.mjs",
+    "test:westfall": "node westfall-test.mjs",
+    "test:flight": "node flight-test.mjs",
+    "test:wmo": "node wmo-test.mjs",
+    "test:talents": "node talent-test.mjs",
+    "test:training": "node training-test.mjs",
+    "test:trade": "node trade-test.mjs",
+    "test:quests": "node quest-test.mjs",
+    "test:inventory": "node inventory-test.mjs",
+    "test:warrior": "node warrior-test.mjs",
+    "test:combat": "node combat-test.mjs"
+  },
+  "private": true
+}

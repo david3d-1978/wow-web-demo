@@ -1,0 +1,307 @@
+#fps {
+  z-index: 10;
+}
+#findFlight {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 6px 10px;
+  border-top: 1px solid #bf965e75;
+  color: #ffe19f;
+  text-shadow: 0 1px 3px black;
+}
+#findFlight:before {
+  content: '';
+  width: 21px;
+  height: 21px;
+  background: url(/data/flight-there.webp) center/cover;
+}
+#findFlight small {
+  margin-left: auto;
+  color: #88edab;
+  font-size: 12px;
+}
+#findFlight:hover {
+  background: linear-gradient(90deg, #7e622e8a, transparent);
+}
+#npcNames .pilot {
+  color: #7fffa9;
+}
+#npcNames .pilot:before {
+  content: '';
+  display: inline-block;
+  width: 18px;
+  height: 18px;
+  vertical-align: middle;
+  background: url(/data/flight-there.webp) center/cover;
+}
+#flightMap {
+  position: absolute;
+  z-index: 9;
+  left: clamp(8px, 4vw, 60px);
+  top: 50%;
+  transform: translateY(-50%);
+  width: 350px;
+  height: 440px;
+  pointer-events: auto;
+  background: url(/data/flight-frame.webp) center/100% 100%;
+  filter: drop-shadow(2px 5px 8px #000b);
+}
+@media (min-height: 720px) {
+  #flightMap {
+    transform: translateY(-50%) scale(1.26);
+    transform-origin: left center;
+  }
+}
+@media (max-height: 465px), (max-width: 365px) {
+  #flightMap {
+    transform: translateY(-50%) scale(0.76);
+    transform-origin: left center;
+  }
+}
+#pilotPhoto {
+  position: absolute;
+  width: 57px;
+  height: 57px;
+  left: 9px;
+  top: 6px;
+  border-radius: 50%;
+  background: radial-gradient(#7d7365, #221c16);
+}
+#flightMap header {
+  position: absolute;
+  top: 15px;
+  left: 70px;
+  width: 250px;
+  text-align: center;
+  color: #ffda77;
+  font:
+    bold 14px/20px SimSun,
+    serif;
+}
+#flightClose {
+  right: 2px;
+  top: 10px;
+}
+#flightTitle {
+  position: absolute;
+  left: 68px;
+  top: 42px;
+  width: 257px;
+  font:
+    bold 16px/23px SimSun,
+    serif;
+  text-align: center;
+  margin: 0;
+  color: #ffebbb;
+}
+#flightChart {
+  position: absolute;
+  overflow: hidden;
+  left: 20px;
+  top: 75px;
+  width: 320px;
+  height: 244px;
+  background: #a77b46 url(/data/parchment.webp) center/cover;
+  box-shadow:
+    0 2px 2px #030303,
+    0 0 0 1px #916f43;
+}
+#flightChart:after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  box-shadow: inset 0 0 22px 4px #422009ad;
+  pointer-events: none;
+}
+#flightRoutes:not([hidden]) {
+  position: absolute;
+  top: 40px;
+  left: 75px;
+  display: flex;
+  gap: 6px;
+}
+#flightRoutes button {
+  background: linear-gradient(#513c22, #211708);
+  border: 1px solid #87663e;
+  border-radius: 4px;
+  padding: 4px 16px;
+  color: #e4ceab;
+  font:
+    bold 14px SimSun,
+    serif;
+}
+#flightRoutes button:hover,
+#flightRoutes button[aria-pressed='true'] {
+  color: #ffe593;
+  border-color: #ffcf63;
+  background: linear-gradient(#933924, #49150d);
+}
+#flightChart:has(#flightSouth:not([hidden])) #flightArt {
+  mask-image:
+    linear-gradient(to right, transparent, black 9%), linear-gradient(to top, transparent, black 12%);
+  mask-composite: intersect;
+}
+#flightSouth {
+  mask-image: linear-gradient(transparent, black 21%), linear-gradient(to left, transparent, black 13%);
+  mask-composite: intersect;
+}
+#flightChart:has(#flightSouth:not([hidden])):before {
+  content: '北';
+  position: absolute;
+  left: 21px;
+  top: 21px;
+  width: 34px;
+  border: 2px double #6d401f;
+  border-radius: 50%;
+  text-align: center;
+  color: #63391c;
+  font:
+    bold 17px/34px SimSun,
+    serif;
+  pointer-events: none;
+}
+#flightSouth,
+#flightArt,
+#flightChart svg {
+  position: absolute;
+  pointer-events: none;
+}
+#flightChart svg {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke-linecap: round;
+}
+#airOutline {
+  stroke: #271300b8;
+  stroke-width: 4;
+}
+#airLine {
+  stroke: #ffdf75;
+  stroke-width: 2;
+  stroke-dasharray: 3 4;
+}
+#airOrigin,
+#airTarget {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  color: #ffefc2;
+  font:
+    bold 14px SimSun,
+    serif;
+  white-space: nowrap;
+  text-shadow:
+    0 1px 2px #000,
+    1px 0 3px #000,
+    -1px 0 3px #000;
+  padding: 0;
+}
+#airOrigin:before,
+#airTarget:before {
+  display: block;
+  content: '';
+  width: 28px;
+  height: 28px;
+  margin: 0 auto;
+  background: url(/data/flight-here.webp) center/cover;
+  filter: drop-shadow(0 1px 2px black);
+}
+#airTarget:before {
+  background-image: url(/data/flight-there.webp);
+}
+#airTarget:after {
+  content: '';
+  position: absolute;
+  top: -4px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 36px;
+  height: 36px;
+  background: url(/data/flight-ring.webp) center/cover;
+}
+#airTarget:hover {
+  color: white;
+  filter: brightness(1.3);
+}
+#airPrice,
+#airBalance {
+  position: absolute;
+  left: 33px;
+  right: 24px;
+  top: 331px;
+  display: flex;
+  align-items: center;
+  font-size: 13px;
+  color: #ffd681;
+}
+#airFare {
+  color: white;
+  margin: 0 4px 0 12px;
+  font: bold 16px Georgia;
+}
+#airBalance {
+  top: 357px;
+}
+#airDuration {
+  margin-left: auto;
+  color: #e6dabb;
+  font-size: 12px;
+}
+#depart {
+  position: absolute;
+  left: 91px;
+  top: 389px;
+  width: 178px;
+  height: 31px;
+  background: url(/data/quest-button.webp) center/100% 100%;
+  font-size: 14px;
+  text-shadow: 0 1px 2px black;
+}
+#depart:disabled {
+  filter: grayscale(0.9);
+  color: #ddd;
+  cursor: not-allowed;
+}
+#depart:hover:not(:disabled) {
+  filter: brightness(1.28);
+}
+#airStatus {
+  position: absolute;
+  bottom: 12%;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 9px 14px;
+  color: #ffdf88;
+  text-align: center;
+  border: 1px solid #c9a45d;
+  border-radius: 6px;
+  background: #151009c9;
+  box-shadow: 0 2px 6px #0007;
+  font-weight: 600;
+  white-space: nowrap;
+}
+#airStatus div {
+  background: #110e08;
+  margin-top: 6px;
+  width: 235px;
+  border: 1px solid #81613f;
+}
+#airStatus i {
+  display: block;
+  height: 5px;
+  background: linear-gradient(#fff3a2, #d18b22);
+  transform-origin: left;
+}
+#hud.airborne
+  > :is(#tracker, #labels, #npcNames, #hint, #xpBar, #toggleMounts, #notice, #inventoryKeys, #discovery) {
+  display: none;
+}
+#hud.airborne > :not(#mapShade, #compass) button {
+  pointer-events: none;
+}
+#hud.airborne #mute {
+  pointer-events: auto;
+}

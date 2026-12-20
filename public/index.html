@@ -1,0 +1,424 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>闪金镇 · 艾尔文森林</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="style.css" />
+    <link rel="stylesheet" href="inventory.css" />
+    <link rel="stylesheet" href="quests.css" />
+    <link rel="stylesheet" href="trade.css" />
+    <link rel="stylesheet" href="training.css" />
+    <link rel="stylesheet" href="talents.css" />
+    <link rel="stylesheet" href="bounty.css" />
+    <link rel="stylesheet" href="mounts.css" />
+    <link rel="stylesheet" href="atlas.css" />
+    <link rel="stylesheet" href="flight.css" />
+    <link rel="stylesheet" href="deadmines.css" />
+  </head>
+  <body>
+    <canvas id="game"></canvas>
+    <div id="hud" hidden>
+      <output id="fps" aria-live="off">— FPS</output>
+      <button id="mineGate" hidden>进入死亡矿井</button>
+      <aside id="passage" hidden>
+        <header>迪菲亚藏身处</header>
+        <strong id="passageName"></strong>
+        <span id="passageHint"></span>
+        <label><input type="checkbox" id="walkGuide" checked /> 地面指引</label>
+        <button id="reverseTrail">指向谷仓</button>
+        <button id="siloExit" hidden>脱困 · 返回谷仓门前</button>
+        <small>M　矿道地图</small>
+      </aside>
+      <aside id="minePanel" hidden>
+        <header>死亡矿井 <small>单人</small></header>
+        <strong id="mineGuide"></strong>
+        <span id="mineGoal"></span>
+        <button id="mineExit">离开副本　Home</button>
+      </aside>
+      <section id="mineChart" hidden class="window" aria-label="死亡矿井路线">
+        <header>死 亡 矿 井　·　行 进 路 线</header>
+        <button class="dismiss" id="mineClose" aria-label="关闭路线图"></button>
+        <nav><button id="mineUpper">矿道与伐木场</button><button id="mineLower">熔炉与铁甲湾</button></nav>
+        <canvas id="mineCanvas" width="1002" height="668"></canvas>
+        <footer>蓝色箭头为当前位置　·　沿金线前往战舰　·　M 关闭</footer>
+      </section>
+      <div class="location">
+        <small>艾 尔 文 森 林</small>
+        <div>闪金镇</div>
+      </div>
+      <div id="compass">
+        <canvas id="map" width="320" height="320"></canvas><b>北</b><span>闪金镇</span>
+        <button id="toggleMap" aria-label="世界地图" title="世界地图 (M)" aria-expanded="false">M</button>
+      </div>
+      <div id="discovery" hidden role="status"></div>
+      <div id="mapShade" hidden>
+        <section id="worldMap" aria-label="世界地图" role="dialog" aria-modal="true" class="window">
+          <header>世界地图</header>
+          <button id="closeMap" class="dismiss" aria-label="关闭地图"></button>
+          <nav id="mapRegions" aria-label="切换区域">
+            <img src="/data/atlas-globe.webp" alt="" />
+            <button data-region="13">东部王国</button>
+            <button data-region="37">艾尔文森林</button>
+            <button data-region="52">西部荒野</button>
+            <button data-region="84">暴风城</button>
+            <button id="mapLocate" title="返回人物所在区域并居中">定位角色</button>
+          </nav>
+          <div id="mapViewport">
+            <img id="mapArt" draggable="false" alt="" />
+            <canvas id="mapDetails" hidden></canvas>
+            <svg id="mapLeaders" aria-hidden="true"></svg>
+            <div id="mapPins"></div>
+            <div id="mapPlayer" role="img" aria-label="玩家位置和朝向"></div>
+            <div id="mapTooltip" hidden></div>
+            <div id="mapZoom">
+              <button id="zoomOut" aria-label="缩小地图">−</button>
+              <button id="zoomReset" title="查看全图">100%</button>
+              <button id="zoomIn" aria-label="放大地图">+</button>
+            </div>
+          </div>
+          <aside id="mapIndex">
+            <div id="mapFilters">
+              <label><input type="checkbox" id="mapJobs" checked />任务</label>
+              <label><input type="checkbox" id="mapPeople" checked />NPC</label>
+            </div>
+            <div id="mapRows"></div>
+            <footer>滚轮缩放　·　拖动平移<br />右键返回上一级地图</footer>
+          </aside>
+          <article id="mapNotes">
+            <div>
+              <h3 id="mapPlace"></h3>
+              <p id="mapPosition"></p>
+              <p id="mapCursor"></p>
+              <p id="mapMode"></p>
+            </div>
+            <div id="mapRecord"></div>
+          </article>
+        </section>
+      </div>
+      <div id="unit">
+        <div class="portrait"><canvas id="face" width="144" height="144"></canvas><b id="level">1</b></div>
+        <div class="plate">
+          <strong>人类战士</strong>
+          <div class="bar" id="health">100 / 100</div>
+          <div class="bar" id="rage">怒气　0 / 100</div>
+        </div>
+      </div>
+      <div id="target" hidden>
+        <div class="targetRow">
+          <strong id="targetName"></strong><small id="status"></small><small id="distance"></small>
+        </div>
+        <div class="bar" id="targetHealth"></div>
+        <small id="targetEffects"></small>
+      </div>
+      <div id="battleCry" hidden></div>
+      <section id="bossHud" hidden aria-label="首领霍格">
+        <img src="/data/ui134163.webp" alt="" />
+        <div><strong>霍格</strong><span id="bossPhase"></span></div>
+        <div id="bossHealth" class="bar"></div>
+        <div id="bossWarning" hidden></div>
+      </section>
+      <div id="labels"></div>
+      <div id="npcNames"></div>
+      <aside id="tracker">
+        <button id="toggleTracker" title="展开或收起任务追踪 (L)">
+          任务追踪 <kbd>L</kbd><span>−</span>
+        </button>
+        <div id="questList"></div>
+        <nav id="vendors" aria-label="寻找商人"></nav>
+        <button id="findTrainer" title="前往战士训练师">战士训练师 <small>前往训练</small></button>
+        <button id="findFlight" title="寻找狮鹫管理员">狮鹫管理员 <small>飞行路线</small></button>
+      </aside>
+      <section id="flightMap" class="window" hidden aria-label="飞行地图">
+        <canvas id="pilotPhoto" width="144" height="144"></canvas>
+        <header>飞行地图</header>
+        <button id="flightClose" class="dismiss" aria-label="关闭飞行地图"></button>
+        <h3 id="flightTitle"></h3>
+        <nav id="flightRoutes" hidden aria-label="选择暴风城出发的目的地">
+          <button data-flight-to="582">前往闪金镇</button>
+          <button data-flight-to="4">前往哨兵岭</button>
+        </nav>
+        <div id="flightChart">
+          <img id="flightArt" alt="艾尔文森林" draggable="false"/>
+          <img id="flightSouth" alt="西部荒野" draggable="false" hidden/>
+          <svg viewBox="0 0 320 244"><path id="airOutline"/><path id="airLine"/></svg>
+          <span id="airOrigin"></span>
+          <button id="airTarget"></button>
+        </div>
+        <div id="airPrice">单程票价 <span class="money" id="airFare"></span><span id="airDuration"></span></div>
+        <div id="airBalance">持有金额 <span class="money"></span></div>
+        <button id="depart"></button>
+      </section>
+      <div id="airStatus" hidden><span></span><div><i></i></div></div>
+      <section id="training" class="window" hidden aria-label="战士训练">
+        <canvas id="trainerPortrait" width="144" height="144"></canvas>
+        <header>战士训练师凯恩</header>
+        <button class="dismiss" aria-label="关闭训练"></button>
+        <div id="trainingIntro"></div>
+        <button id="resetTalents">重置天赋</button>
+        <div id="lessons"></div>
+        <div id="lessonInfo"></div>
+        <footer>
+          <div class="money" id="tuition"></div>
+          <button id="train"></button><button id="viewBook">技能书 (P)</button>
+        </footer>
+        <div id="resetPrompt" hidden role="dialog" aria-label="确认重置天赋">
+          <article>
+            <h3>重置战士天赋</h3>
+            <p id="resetDetails"></p>
+            <p>天赋技能将从技能书和动作栏移除。训练师教授的技能与等级保留。</p>
+            <div id="resetCost"></div>
+            <button id="confirmReset">确认重置</button><button id="cancelReset">取消</button>
+          </article>
+        </div>
+      </section>
+      <section id="talents" class="window" hidden aria-label="战士天赋">
+        <header>
+          <i class="classIcon"></i>战士天赋<small id="talentLevel"></small>
+          <div id="talentBalance"></div>
+          <button class="dismiss" aria-label="关闭天赋"></button>
+        </header>
+        <div id="trees"></div>
+        <div id="talentDetail" role="status"></div>
+        <footer>
+          <span id="talentHint"></span><button id="undoTalents">撤销</button
+          ><button id="applyTalents">应用天赋</button>
+        </footer>
+      </section>
+      <section id="spellbook" class="window" hidden aria-label="技能书">
+        <header>技能书 · 战士</header>
+        <button class="dismiss" aria-label="关闭技能书"></button>
+        <div id="bookIntro"></div>
+        <div id="pages"></div>
+        <div id="skillInfo"></div>
+      </section>
+      <section id="shop" class="window" hidden aria-label="商人交易">
+        <canvas id="shopPortrait" width="144" height="144"></canvas>
+        <header id="shopName"></header>
+        <button id="shopClose" class="dismiss" aria-label="关闭商店"></button>
+        <nav id="storeTabs">
+          <button data-tab="buy">购买</button>
+          <button data-tab="buyback">购回</button>
+          <button data-tab="repair">修理</button>
+        </nav>
+        <div id="storeList"></div>
+        <div id="storeNote" role="status"></div>
+        <div id="storeBottom">
+          <button id="repairAll"></button>
+          <div id="storeMoney"></div>
+        </div>
+      </section>
+      <div id="consuming" hidden></div>
+      <button id="wornAlert" hidden title="查看装备耐久度"></button>
+      <div id="xpToast" hidden role="status"></div>
+      <div id="levelToast" hidden role="status"></div>
+      <section id="quest" class="window" hidden aria-label="任务对话">
+        <canvas id="npcPortrait" width="144" height="144"></canvas>
+        <header id="npcTitle"></header>
+        <button id="questClose" class="dismiss" aria-label="关闭对话"></button>
+        <article>
+          <h2 id="questTitle"></h2>
+          <p id="questText"></p>
+          <h3>任务目标</h3>
+          <p id="questGoal"></p>
+          <div id="questReward"></div>
+        </article>
+        <footer><button id="questAction"></button><button id="questLater">再见</button></footer>
+      </section>
+      <div id="numbers"></div>
+      <div id="groundLoot"></div>
+      <div id="lootToast" hidden role="status"></div>
+      <button id="toggleMounts" aria-expanded="false" title="坐骑藏品 (J 或 Shift+P)">
+        <img src="/data/bayHorse.webp" alt="" />坐骑 <kbd>J</kbd>
+      </button>
+      <section id="mountJournal" class="window" hidden aria-label="坐骑藏品">
+        <header>
+          <img src="/data/bayHorse.webp" alt="" />坐骑藏品 <small id="mountCount"></small>
+          <button class="dismiss" aria-label="关闭坐骑藏品"></button>
+        </header>
+        <div class="stableBody">
+          <aside>
+            <div class="stableFilter">
+              <button aria-pressed="true" id="allMounts">全部</button
+              ><button aria-pressed="false" id="ownedMounts">已收集</button>
+            </div>
+            <div id="mountList"></div>
+            <small>拖动已收集的坐骑到动作栏，按对应快捷键上马或下马。</small>
+          </aside>
+          <article>
+            <div class="paddock">
+              <canvas id="horseView"></canvas><strong id="horseName"></strong><small>◀　拖动旋转　▶</small>
+            </div>
+            <div class="mountInfo"><strong id="horseSpeed"></strong><span id="horseSource"></span></div>
+            <footer><span id="horseState"></span><button id="summonHorse"></button></footer>
+          </article>
+        </div>
+      </section>
+      <div id="trailMarker" hidden>◆ 东路试骑点</div>
+      <div id="streamStatus" hidden></div>
+      <div id="freeFlight" hidden><strong></strong><span>空格上升　X 下降</span></div>
+      <button id="landmarkGuide" title="取消地标指引" hidden></button>
+      <div id="inventoryKeys">
+        <button id="toggleTalents" title="战士天赋 (N)" aria-label="战士天赋">
+          <kbd>N</kbd><b id="talentBadge"></b>
+        </button>
+        <button id="toggleBook" title="技能书 (P)" aria-label="技能书"><kbd>P</kbd></button>
+        <button id="toggleSheet" title="人物装备 (C)" aria-label="人物装备"><kbd>C</kbd></button>
+        <button id="toggleBag" title="背包 (B)" aria-label="背包">
+          <kbd>B</kbd><b id="freeSlots"></b>
+        </button>
+      </div>
+      <section id="sheet" class="window" hidden aria-label="人物装备">
+        <header>
+          <span class="classIcon"></span>人物装备 <small id="sheetLevel">等级 1　人类战士</small>
+        </header>
+        <button class="dismiss" aria-label="关闭人物装备"></button>
+        <div class="outfit">
+          <div id="wearLeft"></div>
+          <div id="fitting">
+            <canvas id="doll" title="左右拖动旋转角色"></canvas>
+            <div class="rotate">
+              <button id="spinLeft" aria-label="向左旋转">◀</button>拖动旋转<button
+                id="spinRight"
+                aria-label="向右旋转"
+              >
+                ▶
+              </button>
+            </div>
+          </div>
+          <div id="wearRight"></div>
+        </div>
+        <div id="stats"></div>
+        <div id="mightPanel" hidden>
+          <strong id="mightCount"></strong><button id="equipMight">一键穿戴</button>
+        </div>
+        <footer>右键卸下装备　·　拖动可更换装备</footer>
+      </section>
+      <section id="bag" class="window" hidden aria-label="背包">
+        <header>背包 <small id="bagCount"></small></header>
+        <button class="dismiss" aria-label="关闭背包"></button>
+        <p id="bagHint">右键穿戴或使用　·　拖动整理</p>
+        <div id="bagSlots"></div>
+        <div id="coins"></div>
+      </section>
+      <div id="itemInfo" hidden></div>
+      <div id="down" hidden>
+        <h2 id="deathTitle"></h2>
+        <p id="respawn"></p>
+      </div>
+      <div id="hint">
+        <div id="xpBar" role="progressbar" aria-label="经验值"><i></i><span></span></div>
+        <div id="skills" aria-label="战士技能栏"></div>
+        <div id="utilities">
+          <button id="mute" aria-label="音效静音" title="关闭音效" aria-pressed="false">
+            <svg
+              viewBox="0 0 24 24"
+              width="18"
+              height="18"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linejoin="round"
+              fill="none"
+            >
+              <path fill="currentColor" d="M2 9h4l6-5v16l-6-5H2z" />
+              <path class="on" d="M15 8q4 4 0 8M18 4q8 8 0 16" />
+              <path class="off" d="M15 9l7 7m0-7-7 7" />
+            </svg>
+          </button>
+          <button id="help" aria-label="操作指南" title="操作指南">?</button>
+        </div>
+        <div id="tip" hidden>
+          <strong id="tipTitle"></strong><small id="tipCost"></small>
+          <div id="tipText"></div>
+          <div id="tipReq"></div>
+        </div>
+      </div>
+      <div id="notice"></div>
+      <section id="controls" hidden>
+        <h2>操作指南</h2>
+        <button id="close" aria-label="关闭">×</button>
+        <dl>
+          <dt>右键商人</dt>
+          <dd>交易时右键商品购买，右键背包物品出售</dd>
+          <dt>关闭商店后</dt>
+          <dd>右键食物或药水使用</dd>
+          <dt>右键 NPC</dt>
+          <dd>对话、接任务与交付</dd>
+          <dt>L</dt>
+          <dd>展开 / 收起任务追踪</dd>
+          <dt>M</dt>
+          <dd>世界地图，滚轮缩放，拖动平移</dd>
+          <dt>J / Shift+P</dt>
+          <dd>坐骑藏品，拖入动作栏或直接召唤</dd>
+          <dt>C / B</dt>
+          <dd>人物装备 / 背包</dd>
+          <dt>右键战利品</dt>
+          <dd>拾取装备和钱币</dd>
+          <dt>右键点击生物</dt>
+          <dd>自动靠近并持续攻击</dd>
+          <dt>N</dt>
+          <dd>战士天赋，左键加点，右键撤销未应用的点数</dd>
+          <dt>P</dt>
+          <dd>技能书，拖动技能到动作栏</dd>
+          <dt>训练师</dt>
+          <dd>右键学习、升级战士技能或重置天赋</dd>
+          <dt>F</dt>
+          <dd>开始或停止攻击</dd>
+          <dt>G</dt>
+          <dd>6 级解锁破甲攻击，可在技能书中换位</dd>
+          <dt>1–9、0、−、=</dt>
+          <dd>施放动作栏技能，右键移出</dd>
+          <dt>W / S</dt>
+          <dd>前进 / 后退</dd>
+          <dt>A / D</dt>
+          <dd>转身，按住右键时平移</dd>
+          <dt>Q / E</dt>
+          <dd>向左 / 向右平移</dd>
+          <dt>空格</dt>
+          <dd>跳跃，骑狮鹫时起飞或上升</dd>
+          <dt>X</dt>
+          <dd>狮鹫下降，接地后落地。松开按键悬停</dd>
+          <dt>左键拖动</dt>
+          <dd>环顾四周</dd>
+          <dt>右键拖动</dt>
+          <dd>调整朝向与视角</dd>
+          <dt>左右键同时按住</dt>
+          <dd>向前跑</dd>
+          <dt>滚轮</dt>
+          <dd>缩放视角</dd>
+          <dt>NumLock / R</dt>
+          <dd>自动跑步</dd>
+          <dt>小键盘 / 或 V</dt>
+          <dd>切换走路与跑步</dd>
+          <dt>点击 / Tab</dt>
+          <dd>选中动物 / 选中前方最近目标，连按切换</dd>
+          <dt>Home</dt>
+          <dd>回到镇口</dd>
+          <dt>H</dt>
+          <dd>显示 / 隐藏界面</dd>
+          <dt>Esc</dt>
+          <dd>关闭面板或取消选择</dd>
+        </dl>
+      </section>
+    </div>
+    <div id="loading">
+      <small>艾 尔 文 森 林</small>
+      <h1>闪金镇</h1>
+      <progress max="1" value="0"></progress>
+      <p>正在加载本地场景…</p>
+    </div>
+    <dialog id="mineConfirm">
+      <strong>范克里夫的战利品尚未拾取</strong>
+      <p>离开后，本次副本和地上的物品会一起清除。</p>
+      <button id="mineStay">继续拾取</button>
+      <button id="mineAbandon">放弃并离开</button>
+    </dialog>
+    <div id="mineLoading" hidden>
+      <h1>死 亡 矿 井</h1>
+      <span></span>
+      <progress max="1" value="0"></progress>
+    </div>
+    <script type="module" src="game.js"></script>
+  </body>
+</html>

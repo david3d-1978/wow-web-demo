@@ -1,0 +1,237 @@
+#bossHud {
+  position: absolute;
+  top: 31px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 2;
+  width: 352px;
+  padding: 8px 15px 12px 65px;
+  background: linear-gradient(#4b3225, #1c1110 82%);
+  border: 3px ridge #cf9c49;
+  box-shadow:
+    0 1px 8px #000b,
+    inset 0 0 13px #000;
+  border-radius: 32px 9px 9px 32px;
+  color: #ffd378;
+  font-weight: bold;
+}
+#bossHud img {
+  position: absolute;
+  left: -6px;
+  top: -2px;
+  width: 62px;
+  height: 62px;
+  border: 3px ridge #dea337;
+  border-radius: 50%;
+  background: #1d1110;
+}
+#bossHud strong {
+  font:
+    bold 18px SimSun,
+    serif;
+  letter-spacing: 3px;
+}
+#bossPhase {
+  float: right;
+  color: #eaca96;
+  font-size: 13px;
+}
+#bossHealth {
+  background:
+    linear-gradient(90deg, transparent var(--hp), #291619 var(--hp)),
+    linear-gradient(#e85430, #b42118 50%, #741708);
+  height: 18px;
+}
+#bossHud.ragePhase {
+  box-shadow:
+    0 0 18px #ff5108,
+    inset 0 0 12px #732518;
+}
+.ragePhase #bossPhase {
+  color: #ff6338;
+}
+#bossWarning {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  top: calc(100% + 7px);
+  padding: 6px 18px;
+  white-space: nowrap;
+  color: #ffe2a8;
+  background: #721608e6;
+  border: 1px solid #fb8a35;
+  border-radius: 4px;
+}
+#labels span.elite {
+  color: #ff9a41;
+  font-weight: bold;
+  font-size: 18px;
+  text-shadow:
+    0 2px 2px #230600,
+    0 0 4px black;
+}
+#labels span.elite i {
+  width: 122px;
+}
+.job.bounty {
+  color: #ffbf66;
+}
+.mightReward {
+  color: #601789;
+  font-size: 14px;
+  margin: 3px 0;
+}
+.mightReward div {
+  display: flex;
+  gap: 4px;
+}
+.mightReward img {
+  width: 31px;
+  height: 31px;
+  border: 2px ridge #ad61ff;
+  border-radius: 4px;
+}
+#wearLeft .itemButton {
+  width: 47px;
+  height: 47px;
+}
+#mightPanel:not([hidden]) {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  min-height: 31px;
+  padding: 0 12px 6px;
+}
+#mightPanel strong {
+  color: #d391ff;
+  font-size: 14px;
+}
+#equipMight {
+  background: url(/data/quest-button.webp) center/100% 100%;
+  width: 106px;
+  height: 27px;
+  color: #ffe69e;
+}
+#equipMight:hover {
+  filter: brightness(1.25);
+}
+#hud:has(#bossHud:not([hidden])) .location {
+  display: none;
+}
+#questList {
+  max-height: max(80px, calc(100vh - 516px));
+  overflow: auto;
+  pointer-events: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #a98b59 #1b120d;
+}
+@media (max-width: 1370px) {
+  #bossHud {
+    top: 112px;
+  }
+}
+@media (max-width: 850px) {
+  #bossHud {
+    top: 191px;
+    width: 284px;
+  }
+}
+@media (max-height: 750px) {
+  #sheet:has(#mightPanel:not([hidden])) {
+    transform: scale(0.84);
+    transform-origin: top left;
+  }
+}
+#itemInfo.hasSet {
+  width: min(342px, calc(100vw - 16px));
+  line-height: 1.5;
+}
+#itemInfo .itemID {
+  float: right;
+  color: #afaec0;
+  font-size: 12px;
+  margin-top: 1px;
+}
+.number.detail {
+  white-space: nowrap;
+  font-size: 22px;
+  -webkit-text-stroke-width: 0.55px;
+}
+.mightTip {
+  margin: 9px 0 6px;
+  border-block: 1px solid #79613c;
+  padding: 7px 0;
+}
+.mightTitle {
+  display: flex;
+  justify-content: space-between;
+  color: #ffda78;
+  font-size: 15px;
+  font-weight: 700;
+}
+.mightTitle span {
+  font-size: 13px;
+  align-self: center;
+}
+.mightTip ul {
+  list-style: none;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2px 4px;
+  padding: 0;
+  margin: 6px 0 9px;
+  color: #a3a3af;
+}
+.mightTip li span {
+  display: inline-block;
+  text-align: center;
+  width: 18px;
+  margin-right: 3px;
+  font-weight: bold;
+}
+.mightTip .worn {
+  color: #fff2d4;
+}
+.mightTip .worn span,
+.setBonus.active {
+  color: #69ed71;
+}
+.mightTip .damaged {
+  color: #ff806b;
+}
+.setBonus {
+  display: grid;
+  grid-template-columns: 32px 1fr 42px;
+  gap: 5px;
+  margin-top: 5px;
+  color: #a3a3af;
+}
+#itemInfo .setBonus small {
+  font-size: 12px;
+  margin: 0;
+  text-align: right;
+  color: inherit;
+}
+#pages.fullBook button {
+  height: 44px;
+  padding-block: 2px;
+}
+#pages.fullBook img {
+  width: 35px;
+  height: 35px;
+}
+#targetEffects:not(:empty) {
+  white-space: normal;
+  line-height: 1.5;
+  width: max-content;
+  max-width: 242px;
+}
+#skills.expanded:has([data-slot='13']) {
+  gap: 4px;
+}
+@media (min-width: 946px) and (max-width: 1270px) {
+  #skills.expanded:has([data-slot='13']) .icon {
+    width: 42px;
+    height: 42px;
+  }
+}

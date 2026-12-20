@@ -1,0 +1,310 @@
+#npcNames .seller {
+  color: #82ffd0;
+}
+.seller:before,
+#vendors:before {
+  content: '';
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  background: url(/data/ui132060.webp) center/contain no-repeat;
+  vertical-align: middle;
+  margin-right: 2px;
+}
+#vendors {
+  display: flex;
+  align-items: center;
+  padding: 7px 4px 7px 8px;
+  gap: 3px;
+  border-top: 1px solid #b5925e70;
+}
+#vendors button {
+  font-size: 12px;
+  border: 1px solid #8c7045;
+  background: linear-gradient(#4b3d28, #1f1b16);
+  border-radius: 4px;
+  padding: 4px 5px;
+}
+#vendors button:hover {
+  border-color: #ffe39b;
+  background: #644320;
+}
+#shop {
+  position: absolute;
+  top: 104px;
+  left: 18px;
+  width: 434px;
+  height: 563px;
+  background: url(/data/vendor.webp) center/100% 100% no-repeat;
+  filter: drop-shadow(0 8px 12px #000b);
+}
+#shopPortrait {
+  position: absolute;
+  width: 71px;
+  height: 71px;
+  top: 8px;
+  left: 9px;
+  background: radial-gradient(#85765d, #232122);
+  border-radius: 50%;
+}
+#shopName {
+  position: absolute;
+  left: 90px;
+  top: 17px;
+  width: 301px;
+  line-height: 25px;
+  text-align: center;
+}
+#shopClose {
+  top: 14px;
+  right: 3px;
+}
+#storeTabs {
+  position: absolute;
+  top: 51px;
+  left: 94px;
+  height: 33px;
+  display: flex;
+  gap: 9px;
+}
+#storeTabs button {
+  background: linear-gradient(#483930, #261e1b);
+  border: 1px solid #99764d;
+  box-shadow: inset 0 1px 4px #0009;
+  text-shadow: 0 1px 2px #000;
+  width: 92px;
+  border-radius: 5px;
+  font-size: 14px;
+}
+#storeTabs button.selected {
+  background: url(/data/quest-button.webp) center/100% 100%;
+  color: #ffe4a0;
+}
+#storeList {
+  position: absolute;
+  top: 100px;
+  left: 28px;
+  right: 16px;
+  max-height: 368px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #a38057 #251d17;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 6px;
+}
+.goods {
+  height: 86px;
+  padding: 4px;
+  display: flex;
+  align-items: center;
+  text-align: left;
+  gap: 8px;
+  min-width: 0;
+  border-radius: 5px;
+  background: linear-gradient(120deg, #463d35b3, #211d1970);
+  border: 1px solid #96764566;
+  text-shadow: 0 1px 2px black;
+}
+.goods:hover {
+  background: linear-gradient(120deg, #6c5034cc, #3927189c);
+  border-color: #eec97e;
+}
+.goods img {
+  width: 49px;
+  height: 49px;
+  border: 2px solid var(--itemColor);
+  border-radius: 6px;
+  box-shadow:
+    0 0 0 2px #101010,
+    0 3px 5px #000a;
+}
+.goods strong {
+  font-size: 14px;
+  color: var(--itemColor);
+  display: block;
+}
+.goods small {
+  display: block;
+  font:
+    11px/21px 'Microsoft YaHei',
+    sans-serif;
+  color: #e1cda8;
+  white-space: nowrap;
+}
+.price,
+#storeMoney {
+  display: flex;
+  align-items: center;
+  color: #fff4d4;
+  gap: 3px;
+  font:
+    bold 13px Georgia,
+    serif;
+}
+.price span,
+#storeMoney span {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+}
+.price .coin {
+  transform: scale(0.8);
+}
+.poor .price {
+  color: #ff937b;
+}
+#storeBottom {
+  position: absolute;
+  bottom: 14px;
+  left: 26px;
+  right: 14px;
+  height: 30px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+#repairAll {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  padding: 0;
+}
+#repairAll[hidden] {
+  display: none;
+}
+#repairAll:disabled {
+  filter: grayscale(0.85);
+  opacity: 0.7;
+  cursor: default;
+}
+#repairAll > i {
+  width: 34px;
+  height: 34px;
+  background: url(/data/ui136424.webp) -72px -1px;
+}
+#storeMoney {
+  margin-left: auto;
+  justify-content: center;
+  width: 186px;
+  gap: 9px;
+  font-size: 15px;
+}
+#storeNote {
+  position: absolute;
+  top: 480px;
+  width: 390px;
+  left: 26px;
+  line-height: 31px;
+  text-align: center;
+  color: #e6c88c;
+  font-size: 13px;
+  background: linear-gradient(90deg, transparent, #281d12c9, transparent);
+}
+#storeNote.error {
+  color: #ff9885;
+}
+.shopEmpty {
+  grid-column: 1/-1;
+  padding: 120px 8px;
+  text-align: center;
+  color: #c5b597;
+}
+.durability {
+  position: absolute;
+  height: 3px;
+  left: 1px;
+  right: 1px;
+  bottom: 1px;
+  background: linear-gradient(to right, var(--durColor) var(--durability), #2a1313 var(--durability));
+  box-shadow: 0 0 2px black;
+}
+.itemButton.broken img {
+  filter: grayscale(1) brightness(0.5);
+}
+.itemButton.broken:after {
+  content: '损坏';
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: #ff806b;
+  text-shadow: 0 0 4px black;
+}
+.potionTimer:not([hidden]) {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: #07070999;
+  color: white;
+  font: bold 19px Georgia;
+}
+#itemInfo .price {
+  margin-top: 5px;
+}
+#consuming,
+#wornAlert {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 5px 16px;
+  background: #161a16dd;
+  border: 1px solid #d2b16e;
+  border-radius: 6px;
+}
+#consuming {
+  bottom: 196px;
+  color: #9aff9a;
+}
+#wornAlert {
+  left: 26px;
+  transform: none;
+  top: 110px;
+  color: #ffbd78;
+}
+#hud:has(#sheet:not([hidden]), #shop:not([hidden])) #wornAlert {
+  display: none;
+}
+#hud:has(#bag:not([hidden])) #questList {
+  display: none;
+}
+#hud:has(#bag:not([hidden])) #toggleTracker {
+  display: none;
+}
+#hud:has(#bag:not([hidden])) #vendors {
+  border: 0;
+}
+#hud:has(#bag:not([hidden])) #tracker {
+  top: 212px;
+}
+@media (max-height: 700px) {
+  #shop {
+    transform: scale(0.84);
+    transform-origin: top left;
+    top: 92px;
+  }
+}
+@media (max-width: 850px) {
+  #shop {
+    transform: scale(0.82);
+    transform-origin: top left;
+    left: 6px;
+  }
+  #vendors button {
+    font-size: 11px;
+    padding: 3px 2px;
+  }
+  #vendors {
+    gap: 1px;
+  }
+}
+@media (max-width: 650px) {
+  #shop {
+    transform: scale(0.68);
+    top: 96px;
+  }
+  #bag {
+    transform: scale(0.68);
+  }
+}

@@ -1,0 +1,373 @@
+#tip {
+  bottom: calc(100% + 56px);
+}
+#unit,
+#target,
+#battleCry {
+  z-index: 1;
+}
+#npcNames .coach {
+  color: #90e1ff;
+}
+#findTrainer:not([hidden]) {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  gap: 6px;
+  padding: 6px 10px;
+  border-top: 1px solid #bf965e75;
+  color: #ffe19f;
+  text-shadow: 0 1px 3px black;
+}
+#findTrainer:before {
+  content: '';
+  width: 21px;
+  height: 21px;
+  border: 1px ridge #ba995e;
+  border-radius: 3px;
+  background: url(/data/ui130914.webp) center/cover;
+}
+#findTrainer small {
+  margin-left: auto;
+  font-size: 12px;
+  color: #9de5ff;
+}
+#findTrainer:hover {
+  background: linear-gradient(90deg, #7e622e8a, transparent);
+}
+#toggleBook {
+  background-image: url(/data/book.webp);
+}
+#training,
+#spellbook {
+  top: 108px;
+  left: 18px;
+  width: 450px;
+  height: 562px;
+  background: url(/data/trainer.webp) left top/109.7% 116.9% no-repeat;
+  filter: drop-shadow(1px 6px 10px #000b);
+  transform-origin: top left;
+}
+#spellbook {
+  background-image: url(/data/spellbook.webp);
+}
+#trainerPortrait,
+#spellbook:before {
+  content: '';
+  position: absolute;
+  top: 8px;
+  left: 10px;
+  width: 72px;
+  height: 72px;
+  border-radius: 50%;
+  background: radial-gradient(#906a43, #29232a);
+}
+#spellbook:before {
+  left: 13px;
+  background: #23180b url(/data/book.webp) center/cover;
+}
+:is(#training, #spellbook) header {
+  position: absolute;
+  top: 17px;
+  left: 96px;
+  width: 310px;
+  line-height: 26px;
+  text-align: center;
+  letter-spacing: 2px;
+}
+:is(#training, #spellbook) .dismiss {
+  right: 2px;
+  top: 17px;
+}
+#trainingIntro,
+#bookIntro {
+  position: absolute;
+  top: 67px;
+  left: 96px;
+  right: 26px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: #ffe7a9;
+}
+#bookIntro {
+  top: 59px;
+}
+:is(#trainingIntro, #bookIntro) b {
+  font:
+    bold 18px SimSun,
+    serif;
+}
+:is(#trainingIntro, #bookIntro) span {
+  font-size: 12px;
+  color: #edd6ae;
+}
+#lessons,
+#pages {
+  position: absolute;
+  top: 135px;
+  left: 36px;
+  right: 23px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px 9px;
+}
+#pages {
+  top: 115px;
+  left: 41px;
+  right: 28px;
+  gap: 4px 8px;
+  text-shadow: none;
+}
+:is(#lessons, #pages) button {
+  display: flex;
+  align-items: center;
+  text-align: left;
+  gap: 9px;
+  border: 1px solid #705838;
+  background: linear-gradient(90deg, #302822cc, #151414cc);
+  border-radius: 5px;
+  padding: 5px 7px;
+  height: 59px;
+}
+:is(#lessons, #pages) img {
+  width: 43px;
+  height: 43px;
+  border: 2px ridge #b79862;
+  border-radius: 5px;
+  box-shadow: 0 1px 3px #000b;
+}
+#lessons .ready {
+  color: #80f465;
+}
+#lessons .capped {
+  color: #b4a891;
+}
+#lessons strong,
+#pages strong {
+  font-size: 15px;
+}
+:is(#lessons, #pages) small {
+  display: block;
+  font-size: 12px;
+  font-weight: 400;
+  margin-top: 3px;
+  color: #e0d3ba;
+}
+#pages button {
+  background: linear-gradient(90deg, #fee4a53b, transparent);
+  border-color: transparent;
+  color: #391b09;
+  cursor: grab;
+  text-shadow: 0 1px #ffe0a56e;
+}
+#pages .unknown {
+  cursor: pointer;
+}
+#pages .unknown img,
+#lessons .capped img {
+  filter: grayscale(1) brightness(0.74);
+}
+#pages small {
+  color: #532e15;
+  font-weight: bold;
+}
+:is(#lessons, #pages) button:hover,
+:is(#lessons, #pages) [aria-pressed='true'] {
+  border-color: #f5c35c;
+  background: linear-gradient(90deg, #99662e80, #a878234d);
+  box-shadow: inset 0 0 10px #fabc4344;
+}
+#pages button:hover,
+#pages [aria-pressed='true'] {
+  border-color: #926122;
+  background: #ffe5a388;
+}
+#lessonInfo,
+#skillInfo {
+  position: absolute;
+  top: 403px;
+  left: 38px;
+  right: 25px;
+  border-top: 1px solid #a58c56;
+  padding: 10px 4px 0;
+  font-size: 13px;
+  line-height: 1.55;
+}
+#skillInfo {
+  top: 439px;
+  left: 44px;
+  right: 31px;
+  color: #381907;
+  text-shadow: none;
+  border-color: #74451a;
+  font-weight: 600;
+}
+:is(#lessonInfo, #skillInfo) strong {
+  font-size: 16px;
+}
+:is(#lessonInfo, #skillInfo) small {
+  float: right;
+  font-size: 12px;
+  line-height: 25px;
+}
+:is(#lessonInfo, #skillInfo) p {
+  margin: 4px 0;
+}
+#lessonInfo em {
+  font-style: normal;
+  color: #90f473;
+}
+#lessonInfo .locked,
+#tipReq {
+  color: #ffb58c;
+}
+#skillInfo em {
+  font-style: normal;
+  color: #6e2110;
+}
+#training footer {
+  position: absolute;
+  top: 528px;
+  left: 25px;
+  right: 11px;
+  display: grid;
+  grid-template-columns: 1fr 97px 97px;
+  gap: 6px;
+  text-align: center;
+  align-items: center;
+}
+#training footer button {
+  color: #ffe5a2;
+  font-size: 13px;
+  line-height: 23px;
+  background: url(/data/quest-button.webp) center/100% 100%;
+  text-shadow: 0 1px 2px #160900;
+}
+#training footer button:disabled {
+  filter: grayscale(0.92) brightness(0.74);
+  cursor: default;
+}
+#training footer button:hover:not(:disabled) {
+  filter: brightness(1.3);
+}
+.skill:not([id]) .icon {
+  background: radial-gradient(#291f1790, #100e0cdd);
+  border-color: #896944;
+}
+.skill:not([id]) .icon:before {
+  content: '+';
+  position: absolute;
+  color: #cfa36a99;
+  font: 24px Georgia;
+}
+.skill {
+  grid-template-rows: auto 16px;
+}
+.skill.proc .icon,
+#skills.placing .skill:hover .icon {
+  filter: none;
+  border-color: #ffe781;
+  box-shadow:
+    0 0 10px 2px #ff9900,
+    inset 0 0 5px #fff169;
+}
+#battleCry,
+#targetEffects:not(:empty) {
+  position: absolute;
+  top: calc(100% + 5px);
+  left: 0;
+  background: #1c1512e3;
+  border: 1px solid #b6925e;
+  border-radius: 4px;
+  padding: 3px 7px;
+  font-size: 12px;
+  color: #ffdda1;
+}
+#battleCry {
+  left: 95px;
+  top: 103px;
+  padding-left: 26px;
+  color: #abff93;
+  background: #1c1512e3 url(/data/shout.webp) no-repeat 3px center/18px;
+}
+@media (max-height: 810px) {
+  #training,
+  #spellbook {
+    transform: scale(0.87);
+  }
+}
+@media (max-height: 735px) {
+  #training,
+  #spellbook {
+    transform: scale(0.78);
+    top: 93px;
+  }
+}
+@media (max-height: 655px) {
+  #training,
+  #spellbook {
+    transform: scale(0.68);
+    top: 82px;
+  }
+}
+@media (max-width: 1100px) {
+  #skills {
+    gap: 6px;
+  }
+  .skill .icon {
+    width: 46px;
+    height: 46px;
+  }
+  #inventoryKeys {
+    right: 15px;
+    gap: 5px;
+  }
+  #inventoryKeys button {
+    width: 40px;
+    height: 40px;
+  }
+}
+@media (max-width: 875px) {
+  #inventoryKeys {
+    bottom: 130px;
+    flex-direction: column;
+  }
+  #bag {
+    right: 60px;
+  }
+  #hint {
+    bottom: 12px;
+  }
+  #findTrainer {
+    padding: 4px;
+  }
+}
+@media (max-width: 620px) {
+  #training,
+  #spellbook {
+    transform: scale(0.74);
+    left: 2px;
+    top: 88px;
+  }
+  .skill .icon {
+    width: 8vw;
+    height: 8vw;
+  }
+  .skill {
+    grid-template-rows: auto;
+  }
+  #skills {
+    gap: 1vw;
+  }
+  .skill .caption {
+    display: none;
+  }
+  #utilities {
+    padding-left: 4px;
+  }
+  #hint {
+    padding: 5px;
+    gap: 5px;
+  }
+}
