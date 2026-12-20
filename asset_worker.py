@@ -14,10 +14,20 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from threading import Lock
 
 from atlas import atlas_image, assemble
-from casc import index
+from casc import index, read
+from prepare import AMBIENCE, LOOKS, MUSIC, skin_image
 from prepare import blp, bundle, catalog, encode_texture, horizon, tile_version, webp
+from tier_sets import PACKS as TIER_PACKS
 
 MIB = 1024**2
+AUDIO_FILES = {
+    **{f"amb-{key}.ogg": fid for key, fid in AMBIENCE.items()},
+    **{f"music-{fid}.mp3": fid for tracks in MUSIC.values() for fid in tracks},
+    "lobby.mp3": 53223,
+    "select.ogg": 567437,
+    "create.ogg": 567522,
+    "switch.ogg": 567422,
+}
 
 
 class ByteLRU:
@@ -106,7 +116,24 @@ class Assets:
                 dict(**self.cache.stats(), indexBytes=index.size, pid=os.getpid())
             ).encode()
         stem, _, ext = name.rpartition(".")
-        if name == "hideout-map.webp":
+        if name in AUDIO_FILES:
+            files = self.cache.get(name, lambda: {name: read(AUDIO_FILES[name])})
+        elif stem in TIER_PACKS and ext in ("json", "bin"):
+            files = self.cache.get(stem, lambda: self.pack(stem))
+        elif (
+            stem.startswith("avatar-") and stem[7:] in LOOKS and ext in ("json", "bin")
+        ):
+            files = self.cache.get(stem, lambda: self.pack(stem[7:]))
+        elif match := re.fullmatch(
+            r"skin-([a-zA-Z]+)-([0-4])-([0-4])-([0-5])-([0-3])\.webp", name
+        ):
+            key, *traits = match.groups()
+            if key not in LOOKS:
+                raise FileNotFoundError(name)
+            files = self.cache.get(
+                name, lambda: {name: skin_image(key, *map(int, traits))}
+            )
+        elif name == "hideout-map.webp":
 
             def hideout_art():
                 order = sorted(range(1, 13), key=str)
@@ -153,7 +180,10 @@ class Assets:
             files = self.cache.get(
                 name, lambda: {name: encode_texture(key, compact=key != stem)}
             )
-        elif stem in ("stormwind", "westfall", "deadmines") and ext in ("bin", "json"):
+        elif stem in ("stormwind", "westfall", "deadmines", "kobolds") and ext in (
+            "bin",
+            "json",
+        ):
             files = self.cache.get(stem, lambda: self.pack(stem))
         elif name in ("world.bin", "world.json") or ext == "webp":
             files = self.cache.get("world", lambda: self.pack(None))

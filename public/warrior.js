@@ -1,6 +1,8 @@
+import { classes, techniques, usesBow } from './classes.js';
 import { horses, collected, speedText } from './mount-data.js';
 import { sunder, sunderThreat } from './might.js';
-import { special, modifySkill } from './talent-data.js';
+import { trainRanged } from './ranged.js';
+import { special, modifySkill, schoolFor } from './talent-data.js';
 export const hotkeys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0', '-', '=', 'G'];
 const $ = (id) => document.getElementById(id);
 // Damage values are relative to a warrior with 17 attack power.
@@ -92,10 +94,14 @@ export const actions = [
 const abilities = [...actions, ...special];
 const definitions = new Map(abilities.map((a) => [a.id, a]));
 export const baseIds = actions.slice(0, 5).map((a) => a.id);
-export function ranked(id, rank, talents = {}) {
-  const a = definitions.get(id);
+export function ranked(id, rank, talents = {}, role = 'warrior') {
+  const list = techniques[role];
+  const a = list
+    ? (list.find((a) => a.id === id) ?? schoolFor(role).special.find((a) => a.id === id))
+    : definitions.get(id);
   if (!a || !Number.isInteger(rank) || rank < 1 || rank > (id === 'attack' || a.talent ? 1 : 3))
     return null;
+  if (list) return trainRanged(a, rank, talents);
   const damage = (a.damage ?? 0) * (1 + 0.25 * (rank - 1)),
     duration = 2.6 + 0.5 * (rank - 1),
     bonus = 2 + rank * 2;
@@ -118,14 +124,29 @@ export function ranked(id, rank, talents = {}) {
   return result;
 }
 export function requirements(a, hero, target) {
+  if (a.role === 'archer' && !usesBow(hero.weapon)) return '需要装备完好的弓或弩';
   if (a.weapon && !hero.gear.main) return '需要装备主手武器';
-  if ((a.shield || a.id === 'block') && !hero.gear.off) return '需要装备盾牌';
+  if ((a.shield || a.id === 'block') && !hero.shield) return '需要装备盾牌';
   if (a.id === 'execute' && !(target?.hp > 0 && target.hp <= target.maxHp * 0.2))
     return '目标生命值须降至 20% 或以下';
   if (a.id === 'overpower' && !(target?.opening > 0)) return '需要目标闪躲或你成功格挡';
   return '';
 }
 export function skillCost(a) {
+  if (a.role)
+    return (
+      (a.channel
+        ? a.channel + ' 秒引导'
+        : a.cast
+          ? a.cast + ' 秒施法'
+          : a.id === 'attack'
+            ? '自动'
+            : '瞬发') +
+      (a.self ? '' : a.area ? ' · 周围 ' + a.area + ' 码' : ' · ' + a.range + ' 码') +
+      (a.cd
+        ? '　·　' + a.cost + ' ' + classes[a.role].resource + '　·　冷却 ' + a.cd + ' 秒'
+        : '　·　右键 / F')
+    );
   if (a.mount) return speedText(a) + (a.airSpeed ? '　空格上升，X 下降，再按坐骑键自动降落。' : '');
   return a.cd ? (a.cost ? a.cost + ' 怒气' : '无需怒气') + '　·　冷却 ' + a.cd + ' 秒' : '右键 / F';
 }
@@ -194,6 +215,10 @@ export function soundBank(sounds) {
     get state() {
       return ctx?.state;
     },
+    get mixer() {
+      if (!ctx && navigator.userActivation?.hasBeenActive) unlock();
+      return bus;
+    },
     buffers,
   };
 }
@@ -235,11 +260,12 @@ export function actionBar(activate, audio) {
             ? '空格起飞、上升，X 下降。松开悬停，再按坐骑键自动降落。'
             : '召唤或解散' + h.label + '。进入战斗自动下马。',
         });
-    for (const { id, talent } of abilities) {
-      const a = ranked(id, talent ? state.talents[id] : state.ranks[id], state.talents);
+    const list = techniques[state.role];
+    for (const { id, talent } of list ? [...list, ...schoolFor(state.role).special] : abilities) {
+      const a = ranked(id, talent ? state.talents[id] : state.ranks[id], state.talents, state.role);
       if (a) known.set(id, a);
     }
-    if (state.level >= sunder.level) known.set(sunder.id, sunder);
+    if (!techniques[state.role] && state.level >= sunder.level) known.set(sunder.id, sunder);
     // Leave regular skills in their chosen slots even after a talent reset.
     const old = state.bar;
     const slots = hotkeys.map((_, i) => (lookup(old[i]) && old.indexOf(old[i]) === i ? old[i] : null));
@@ -249,9 +275,10 @@ export function actionBar(activate, audio) {
       const free = slots.indexOf(null);
       if (free !== -1 && known.has(id) && !slots.includes(id)) slots[free] = id;
     }
-    const size = known.has('sunder')
-      ? hotkeys.length
-      : actions.length + special.filter((a) => known.has(a.id)).length;
+    const size =
+      list || known.has('sunder')
+        ? hotkeys.length
+        : actions.length + special.filter((a) => known.has(a.id)).length;
     state.bar = slots.slice(0, Math.max(size, slots.findLastIndex(Boolean) + 1));
     draw();
   }
@@ -259,10 +286,12 @@ export function actionBar(activate, audio) {
     ({ state, persist } = equipment);
     onLayout = layout;
     const ranks = {};
-    for (const { id } of actions)
-      ranks[id] = ranked(id, state.ranks?.[id])?.rank ?? (baseIds.includes(id) ? 1 : 0);
+    const list = techniques[state.role];
+    const starters = list ? list.slice(0, 4).map((a) => a.id) : baseIds;
+    for (const { id } of list ?? actions)
+      ranks[id] = ranked(id, state.ranks?.[id], {}, state.role)?.rank ?? (starters.includes(id) ? 1 : 0);
     state.ranks = ranks;
-    if (!Array.isArray(state.bar)) state.bar = baseIds;
+    if (!Array.isArray(state.bar)) state.bar = starters;
     sync();
   }
   function bindDrag(el, id) {
@@ -323,9 +352,9 @@ export function actionBar(activate, audio) {
       };
       if (a) {
         btn.id = id;
-        btn.querySelector('.icon').style.backgroundImage = 'url(/data/' + id + '.webp)';
+        btn.querySelector('.icon').style.backgroundImage = 'url(/data/' + (a.icon ?? id) + '.webp)';
         bindDrag(btn, id);
-        btn.onclick = () => activate(a);
+        btn.onclick = (event) => activate(a, event.shiftKey);
         btn.onmouseenter = () => {
           if (drag) return;
           $('tipTitle').textContent =
@@ -349,7 +378,7 @@ export function actionBar(activate, audio) {
   function refresh(hero, cooldowns, attacking, guard, target) {
     const rage = Math.floor(hero.rage);
     $('rage').style.setProperty('--rage', rage + '%');
-    $('rage').textContent = '怒气　' + rage + ' / 100';
+    $('rage').textContent = classes[hero.role].resource + '　' + rage + ' / 100';
     for (const id of state.bar) {
       if (!id) continue;
       const a = lookup(id),

@@ -1,19 +1,21 @@
+import { roster } from './mine-roster.js';
+import { sets, statLabels, gearStats, rewardFor } from './class-gear.js';
 import { mightEffects, setTooltip } from './might.js';
 import { loadBuild, combatStats } from './talent-data.js';
 import * as T from '/three/three.module.js';
 import { createTrade, price, effectText, condition } from './trade.js';
 
 const $ = (id) => document.getElementById(id);
-const saveKey = 'goldshire.equipment.v1';
+import { weapons, initialGear } from './classes.js';
 const quality = ['', '#f4f1df', '#55ef48', '#51a6ff', '#c17aff'];
 const ui = (id) => '/data/ui' + id + '.webp';
 const drops = {
-  blackguard: ['pauldrons', 'fists'],
+  bear: ['pike', 'greaves'],
+  gnoll: ['battleAxe', 'fists'],
+  murloc: ['shortBow', 'crimson'],
+  bandit: ['claymore', 'saber'],
+  kobold: ['warHammer', 'apprenticeStaff'],
   miner: ['greaves', 'helm'],
-  pirate: ['saber', 'crimson'],
-  ogre: ['plate', 'lion'],
-  shredder: ['keeper', 'pauldrons'],
-  edwin: ['barb', 'defiasCape'],
   defias: ['saber', 'crimson'],
   harvest: ['plate', 'greaves'],
   riverpaw: ['lion', 'fists'],
@@ -27,28 +29,23 @@ const coins = (value) =>
   [Math.floor(value / 10000), Math.floor(value / 100) % 100, value % 100]
     .map((n, i) => '<span>' + n + '<i class="coin c' + i + '"></i></span>')
     .join('');
-const empty = () => ({
-  gear: {
-    wrist: null,
-    head: null,
-    shoulder: 'mantle',
-    back: 'cape',
-    chest: 'mail',
-    hands: 'gloves',
-    waist: 'belt',
-    legs: 'pants',
-    feet: 'boots',
-    main: 'blade',
-    off: 'shield',
-  },
-  bag: ['helm', 'crimson', 'pauldrons', ...Array(13).fill(null)].map((id) => (id ? { id, n: 1 } : null)),
+const empty = (role) => ({
+  gear: initialGear(role),
+  bag: [
+    ...(role === 'mage'
+      ? ['clothHead', 'sparkWand', 'clothShoulder']
+      : role === 'archer'
+        ? ['leatherHead', 'lightCrossbow', 'leatherShoulder']
+        : ['helm', 'crimson', 'pauldrons']),
+    ...Array(13).fill(null),
+  ].map((id) => (id ? { id, n: 1 } : null)),
   money: 0,
   kills: {},
 });
 
-function dressingRoom(world) {
+function dressingRoom(world, human) {
   const scene = new T.Scene(),
-    avatar = world.actor('human');
+    avatar = human.copyAvatar?.() ?? world.avatar(human.bodyKey);
   const canvas = $('doll'),
     view = new T.WebGLRenderer({ canvas, antialias: true, alpha: true });
   const camera = new T.PerspectiveCamera(29, 1, 0.02, 10);
@@ -78,9 +75,12 @@ function dressingRoom(world) {
   $('spinRight').onclick = () => (angle += Math.PI / 4);
   function dress(gear) {
     avatar.dress(gear);
+    avatar.play(weapons[world.equipment.items[gear.main]?.weapon]?.[1] ?? 0);
+    avatar.mixer.update(0.12);
     avatar.mesh.rotation.z = 0;
-    camera.position.set(1.29, -0.5, 1.93);
-    camera.lookAt(0, 0, 1.76);
+    const head = avatar.head.getWorldPosition(new T.Vector3());
+    camera.position.copy(head).add(new T.Vector3(1.29, -0.5, 0.17));
+    camera.lookAt(head);
     camera.aspect = 0.9;
     camera.updateProjectionMatrix();
     avatar.updateGear(0, camera);
@@ -88,8 +88,9 @@ function dressingRoom(world) {
     const ctx = $('face').getContext('2d');
     ctx.clearRect(0, 0, 144, 144);
     ctx.drawImage(canvas, 0, 30, 540, 540, 0, 0, 144, 144);
-    camera.position.set(5.25, 0, 1.52);
-    camera.lookAt(0, 0, 1.08);
+    const height = human.height / 2.1;
+    camera.position.set(5.25 * Math.max(0.8, height), 0, 1.52 * height);
+    camera.lookAt(0, 0, 1.08 * height);
   }
   function render(dt) {
     if ($('sheet').hidden) return;
@@ -102,20 +103,22 @@ function dressingRoom(world) {
 }
 
 export function inventory({ world, combat, human, cam, notice }) {
-  const { items, slots, might } = world.equipment;
-  const mightCount = () => might.filter((id) => state.gear[items[id].slot] === id).length;
-  const preview = dressingRoom(world),
+  const { items, slots } = world.equipment;
+  const role = human.role,
+    might = world.equipment.sets[role];
+  const mightCount = (type = role) =>
+    world.equipment.sets[type].filter((id) => state.gear[items[id].slot] === id).length;
+  const preview = dressingRoom(world, human),
     pending = new Set(),
     audio = combat.audio;
   const info = $('itemInfo'),
     panel = $('sheet'),
     bag = $('bag');
-  let state = empty(),
-    saved = true,
+  let state = empty(human.role),
     drag = null,
     toastTimer;
   try {
-    const old = JSON.parse(localStorage.getItem(saveKey));
+    const old = human.profile.data.state;
     if (old?.gear && !Object.hasOwn(old.gear, 'wrist')) old.gear.wrist = null;
     if (
       old &&
@@ -126,30 +129,54 @@ export function inventory({ world, combat, human, cam, notice }) {
         (s) => s === null || (Object.hasOwn(items, s.id) && Number.isSafeInteger(s.n) && s.n > 0),
       ) &&
       old.kills &&
-      Object.keys(slots).every((k) => old.gear?.[k] === null || items[old.gear?.[k]]?.slot === k)
+      Object.keys(slots).every(
+        (k) =>
+          old.gear?.[k] === null ||
+          items[old.gear?.[k]]?.slot === k ||
+          (k === 'off' && items[old.gear.off]?.hands === 1),
+      )
     )
       state = old;
+    else if (old !== null) throw new Error('角色装备存档格式异常');
   } catch {
-    saved = false;
+    throw new Error('无法读取当前角色的存档，已保留原数据。请刷新后选择其他角色。');
   }
+  state.role = human.role;
   state.journal ??= {};
   state.level ??= 1;
   state.xp ??= 0;
   loadBuild(state);
   state.condition ??= {};
+  // Old saves could pair Frostmourne with a shield. Keep even the
+  // durability of the displaced piece when all 16 slots were occupied.
+  if (items[state.gear.main]?.hands === 2 && state.gear.off) {
+    state.displaced = { id: state.gear.off, durability: condition(state, 'off') };
+    state.gear.off = null;
+    delete state.condition.off;
+  }
   state.buyback ??= [];
   state.potionUntil ??= 0;
-  function persist() {
-    try {
-      localStorage.setItem(saveKey, JSON.stringify(state));
-    } catch {
-      saved = false;
+  // Learn on acquisition, including old saves that sold the Hogger reward.
+  // The collection is per character and independent of equipment durability.
+  const appearances = new Set(state.collectedArmor ?? []);
+  function rememberArmor() {
+    const reward = state.journal.marshal;
+    if (reward?.done && (reward.setId ?? 209) === sets[role].id)
+      for (const key of might) appearances.add(items[key].itemId);
+    for (const entry of [...Object.values(state.gear), ...state.bag, ...state.buyback]) {
+      const item = items[entry?.id ?? entry];
+      if (item?.setId && item.itemId) appearances.add(item.itemId);
     }
-    if (!saved) notice('浏览器未能保存进度，本次操作仍然有效');
+    if (appearances.size !== (state.collectedArmor?.length ?? 0)) state.collectedArmor = [...appearances];
+  }
+  rememberArmor();
+  function persist() {
+    rememberArmor();
+    human.profile.write('state', state);
   }
   function apply() {
     const tier = state.level - 1;
-    const stats = combatStats(state.talents);
+    const stats = { ...combatStats(state.talents), intellect: 0, agility: 0, spellPower: 0 };
     stats.attack += 7 + tier * 2;
     stats.armor += tier * 3;
     stats.health += 80 + tier * 12;
@@ -162,19 +189,33 @@ export function inventory({ world, combat, human, cam, notice }) {
         continue;
       }
       stats.health += items[id].hp;
-      stats.attack += items[id].attack;
+      for (const prop of ['intellect', 'agility', 'spellPower']) stats[prop] += items[id][prop] ?? 0;
+      if (slot === 'off' && items[id].hands === 1) stats.offDamage = Math.round(items[id].attack * 0.6);
+      else stats.attack += items[id].attack;
       stats.armor += items[id].armor;
     }
-    stats.might = mightEffects(mightCount());
+    stats.might = mightEffects(role === 'warrior' ? mightCount() : 0);
+    gearStats(stats, role, mightCount());
     combat.equip(usable, stats, state.gear);
     preview.dress(state.gear);
     $('stats').innerHTML = [
       ['生命值', stats.health],
-      ['攻击力', human.power],
+      ['攻击力', human.power + (stats.offDamage ? ' + ' + stats.offDamage : '')],
       ['护甲', stats.armor],
       ['物理减伤', ((100 * stats.armor) / (250 + stats.armor)).toFixed(1) + '%'],
       ['暴击率', Math.round(stats.crit * 100) + '%'],
-      ['普攻间隔', human.period.toFixed(2) + ' 秒'],
+      ['普攻间隔', (human.dual ? human.period * 0.62 : human.period).toFixed(2) + ' 秒'],
+      ...(role === 'mage'
+        ? [
+            ['智力', stats.intellect],
+            ['法术强度', stats.spellPower],
+          ]
+        : role === 'archer'
+          ? [
+              ['敏捷', stats.agility],
+              ['射程', stats.range + ' 码'],
+            ]
+          : []),
     ]
       .map(([name, v]) => '<div>' + name + '<strong>' + v + '</strong></div>')
       .join('');
@@ -225,7 +266,7 @@ export function inventory({ world, combat, human, cam, notice }) {
     const id = itemAt(from);
     if (!id || from === to) return;
     const item = items[id],
-      slot = item.slot,
+      slot = typeof from === 'string' ? from : to === 'off' && item.hands === 1 ? 'off' : item.slot,
       next = state.bag.map((s) => s && { ...s });
     info.hidden = true;
     if (typeof from === 'number' && typeof to === 'number') {
@@ -249,7 +290,13 @@ export function inventory({ world, combat, human, cam, notice }) {
       notice('该物品需要装备在' + slots[slot][0] + '部位');
       return;
     }
+    if (typeof from === 'string' && typeof to === 'string') return;
     if (typeof from === 'number') {
+      if (item.role && item.role !== role) return notice('当前职业无法穿戴该装备');
+      if (slot === 'off' && item.weapon === 'wand') return notice('魔杖只能装备在主手');
+      if (slot === 'off' && items[state.gear.main]?.hands === 2) return notice('请先换下双手武器');
+      if (slot === 'off' && item.hands === 1 && items[state.gear.main]?.hands !== 1)
+        return notice('双持需要先装备单手主武器');
       const old = state.gear[slot];
       const durability = condition(state, from);
       if (old === id && condition(state, slot) === durability) {
@@ -261,13 +308,19 @@ export function inventory({ world, combat, human, cam, notice }) {
         notice('背包已满');
         return;
       }
+      if (item.hands === 2 && state.gear.off) {
+        if (!put(next, state.gear.off, undefined, condition(state, 'off')))
+          return notice('背包空间不足，无法同时卸下主手和副手');
+        state.gear.off = null;
+        delete state.condition.off;
+      }
       state.gear[slot] = id;
       state.condition[slot] = durability;
-      audio.play(slot === 'back' ? 'cloth' : 'equip');
+      audio.play(slot === 'back' || item.material === '布甲' ? 'cloth' : 'equip');
       notice('已装备 ' + item.title);
     } else {
       if (typeof to === 'number' && next[to]) {
-        if (items[next[to].id].slot !== slot) {
+        if (items[next[to].id].slot !== slot && !(slot === 'off' && items[next[to].id].hands === 1)) {
           notice('请拖到空格或同部位装备上');
           return;
         }
@@ -278,8 +331,15 @@ export function inventory({ world, combat, human, cam, notice }) {
         notice('背包已满');
         return;
       }
-      state.gear[slot] = null;
-      delete state.condition[slot];
+      if (slot === 'main' && items[state.gear.off]?.hands === 1) {
+        state.gear.main = state.gear.off;
+        state.condition.main = condition(state, 'off');
+        state.gear.off = null;
+        delete state.condition.off;
+      } else {
+        state.gear[slot] = null;
+        delete state.condition[slot];
+      }
       audio.play('unequip');
       notice('已卸下 ' + item.title);
     }
@@ -293,8 +353,8 @@ export function inventory({ world, combat, human, cam, notice }) {
       it = items[id],
       inBag = typeof ref === 'number' || !!listing;
     if (!it && inBag) return;
-    const slot = it?.slot || ref;
-    info.classList.toggle('hasSet', it?.setId === 209);
+    const slot = !inBag ? ref : it?.slot || ref;
+    info.classList.toggle('hasSet', !!it?.setId);
     info.style.zoom = '';
     if (!it) info.textContent = slots[slot][0] + ' · 未装备';
     else {
@@ -305,15 +365,24 @@ export function inventory({ world, combat, human, cam, notice }) {
         '">' +
         it.title +
         '</strong><div class="itemSlot">' +
-        (it.kind ? (it.kind === 'food' ? '食物' : '药水') : slots[slot][0]) +
+        (it.kind
+          ? it.kind === 'food'
+            ? '食物'
+            : '药水'
+          : it.weapon
+            ? weapons[it.weapon][0] +
+              (it.hands === 2
+                ? ' · 占用双手'
+                : it.weapon === 'wand'
+                  ? ' · 主手'
+                  : slot === 'off'
+                    ? ' · 副手'
+                    : ' · 可双持')
+            : slots[slot][0] + (it.material ? ' · ' + it.material : '')) +
         (inBag ? '' : '　已装备') +
         '</div>';
-      for (const [prop, name] of [
-        ['attack', '攻击力'],
-        ['armor', '护甲'],
-        ['hp', '生命值'],
-      ]) {
-        const n = it[prop],
+      for (const [prop, name] of statLabels) {
+        const n = it[prop] ?? 0,
           diff = n - (other?.[prop] || 0);
         if (!n && !(inBag && diff)) continue;
         text +=
@@ -339,7 +408,10 @@ export function inventory({ world, combat, human, cam, notice }) {
           '</div>';
         if (inBag && other) text += '<small>当前装备　' + other.title + '</small>';
       }
-      if (it.setId === 209) text += setTooltip(world.equipment, state, mightCount(), human.gear.off);
+      if (inBag && it.hands === 1 && it.weapon !== 'wand')
+        text += '<div>Shift + 右键或拖到副手可双持</div>';
+      if (it.setId)
+        text += setTooltip(world.equipment, state, mightCount(it.role ?? 'warrior'), human.shield, it.role);
       if (it.itemId) text += '<span class="itemID">物品 ID ' + it.itemId + '</span>';
       text += '<div class="price">卖价 ' + coins(price(it, true)) + '</div>';
       const hint =
@@ -398,7 +470,7 @@ export function inventory({ world, combat, human, cam, notice }) {
       btn.oncontextmenu = (e) => {
         e.preventDefault();
         if (inBag && trade.opened) trade.sell(ref);
-        else change(ref);
+        else change(ref, inBag && e.shiftKey && item.hands === 1 ? 'off' : undefined);
       };
       btn.ondblclick = () => change(ref);
       btn.onkeydown = (e) => {
@@ -434,18 +506,22 @@ export function inventory({ world, combat, human, cam, notice }) {
     return btn;
   }
   function paint() {
+    if (state.displaced && put(state.bag, state.displaced.id, undefined, state.displaced.durability)) {
+      delete state.displaced;
+      persist();
+    }
     info.hidden = true;
     const order = Object.keys(slots);
     $('wearLeft').replaceChildren(...order.slice(0, 6).map(slotButton));
     $('wearRight').replaceChildren(...order.slice(6).map(slotButton));
     const count = mightCount();
     $('mightPanel').hidden = !count && !state.bag.some((entry) => might.includes(entry?.id));
-    $('mightCount').textContent = '力量套装　' + count + ' / 8';
+    $('mightCount').textContent = sets[role].title + '　' + count + ' / 8';
     $('equipMight').hidden = !state.bag.some((entry) => might.includes(entry?.id));
     $('bagSlots').replaceChildren(...state.bag.map((_, i) => slotButton(i)));
     const free = state.bag.filter((s) => !s).length;
     $('freeSlots').textContent = free;
-    $('bagCount').textContent = 16 - free + ' / 16';
+    $('bagCount').textContent = state.displaced ? '腾空一格取回副手' : 16 - free + ' / 16';
     $('coins').innerHTML = coins(state.money);
     updateCondition();
     trade.sync();
@@ -470,7 +546,11 @@ export function inventory({ world, combat, human, cam, notice }) {
   $('wornAlert').onclick = () => {
     if (panel.hidden) toggle(panel);
   };
+  // The longer solo route has no repair vendor. Batch routine wear in
+  // the instance and preserve the normal penalty for dying.
+  const wearCount = { offAttack: 0, attack: 0, hit: 0, block: 0 };
   human.wear = (event) => {
+    if (world.stream.instance && event in wearCount && ++wearCount[event] % 5 !== 0) return;
     let changed = false,
       broken = false;
     for (const slot of Object.keys(slots)) {
@@ -484,11 +564,15 @@ export function inventory({ world, combat, human, cam, notice }) {
               ? 2
               : 0
             : slot === 'off'
-              ? event === 'block'
-                ? 3
-                : event === 'hit'
-                  ? 1
+              ? items[state.gear.off]?.hands === 1
+                ? event === 'offAttack'
+                  ? 2
                   : 0
+                : event === 'block'
+                  ? 3
+                  : event === 'hit'
+                    ? 1
+                    : 0
               : event === 'hit'
                 ? 1
                 : 0;
@@ -522,6 +606,19 @@ export function inventory({ world, combat, human, cam, notice }) {
       notice('请靠近战利品再拾取');
       return;
     }
+    if (drop.mine && !world.inCave) return notice('请进入矿洞再拾取');
+    if (drop.mine) {
+      const from = human.mesh.position.clone(),
+        dir = drop.point.clone().sub(from);
+      from.z += 0.85;
+      const distance = dir.length();
+      if (distance > 0.1 && world.hit(from, dir.normalize(), distance)) return notice('战利品被遮挡');
+    }
+    // A full equipment bag leaves the regular item in place. Quest items
+    // go straight to the journal and can only be claimed once per corpse.
+    const questItems = drop.questLoot?.take() ?? [];
+    drop.questLoot = null;
+    drop.marker.title = '';
     const amount = drop.money;
     state.money += amount;
     drop.money = 0;
@@ -543,6 +640,20 @@ export function inventory({ world, combat, human, cam, notice }) {
           '</strong>'
         : '<div>背包已满，装备留在原地') +
       (amount ? '<div class="money">' + coins(amount) + '</div>' : '') +
+      questItems
+        .map(
+          (q) =>
+            '<div class="questLoot"><img src="' +
+            ui(q.icon) +
+            '">' +
+            q.name +
+            '　' +
+            q.count +
+            ' / ' +
+            q.total +
+            '</div>',
+        )
+        .join('') +
       '</div>';
     $('lootToast').hidden = false;
     clearTimeout(toastTimer);
@@ -551,7 +662,7 @@ export function inventory({ world, combat, human, cam, notice }) {
     paint();
     persist();
   }
-  function drop(a) {
+  function drop(a, questLoot) {
     if (a.loot) a.loot.owner = null;
     const n = state.kills[a.kind] || 0;
     state.kills[a.kind] = n + 1;
@@ -560,14 +671,19 @@ export function inventory({ world, combat, human, cam, notice }) {
     marker.className = 'pickup';
     marker.innerHTML = '<i></i>右键拾取';
     marker.setAttribute('aria-label', a.name + ' 战利品');
+    if (questLoot) marker.title = questLoot.names.join('、');
+    const pool = roster[a.kind]?.loot ?? drops[a.kind];
     const parcel = {
       dungeon: !!a.dungeon,
-      id: drops[a.kind][n % 2],
+      mine: !!a.mineSite,
+      questLoot,
+      id: rewardFor(role, pool[n % pool.length], items),
+      boss: !!a.boss,
       owner: a,
       marker,
       point: a.mesh.position.clone(),
       money: 10000 + Math.floor(Math.random() * 9500),
-      remaining: a.kind === 'edwin' ? Infinity : 60,
+      remaining: a.dungeon && a.boss ? Infinity : 60,
     };
     marker.oncontextmenu = (e) => {
       e.preventDefault();
@@ -596,7 +712,12 @@ export function inventory({ world, combat, human, cam, notice }) {
       const line = v.clone().sub(cam.position),
         d = line.length();
       v.project(cam);
-      marker.hidden = v.z < 0 || v.z > 1 || d > 45 || !!world.hit(cam.position, line.normalize(), d);
+      marker.hidden =
+        (parcel.mine && !world.inCave) ||
+        v.z < 0 ||
+        v.z > 1 ||
+        d > 45 ||
+        !!world.hit(cam.position, line.normalize(), d);
       marker.style.left = (v.x + 1) * 50 + '%';
       marker.style.top = (1 - v.y) * 50 + '%';
     }
@@ -619,6 +740,7 @@ export function inventory({ world, combat, human, cam, notice }) {
   });
   apply();
   paint();
+  persist();
   // Each unique quest piece occupies its own slot, so a swap can reuse that bag cell.
   $('equipMight').onclick = () => {
     if (!combat.alive || combat.charging) return;

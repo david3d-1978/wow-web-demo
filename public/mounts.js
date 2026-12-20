@@ -3,6 +3,7 @@ import * as T from '/three/three.module.js';
 const $ = (id) => document.getElementById(id);
 import { horses, collected, speedText } from './mount-data.js';
 import { piloting } from './piloting.js';
+import { wardrobe } from './wardrobe.js';
 
 function showcase(world) {
   const canvas = $('horseView'),
@@ -28,6 +29,7 @@ function showcase(world) {
     start = null;
   const models = new Map();
   canvas.onpointerdown = (e) => {
+    if (canvas.closest('#wardrobe')) return;
     start = e.clientX;
     canvas.setPointerCapture(e.pointerId);
   };
@@ -38,7 +40,7 @@ function showcase(world) {
     }
   };
   canvas.onlostpointercapture = () => (start = null);
-  return (id, dt) => {
+  function render(id, dt) {
     if (!models.has(id)) {
       const horse = world.actor(id);
       scene.add(horse.mesh);
@@ -53,7 +55,8 @@ function showcase(world) {
     shadow.rotation.z = horse.mesh.rotation.z = angle;
     horse.mixer.update(dt);
     renderer.render(scene, camera);
-  };
+  }
+  return { render, renderer };
 }
 
 export function createMounts({ human, world, combat, equipment, notice, grounded, closeOthers }) {
@@ -69,6 +72,7 @@ export function createMounts({ human, world, combat, equipment, notice, grounded
     step = 0,
     hoof = 0;
   const herd = new Map();
+  const sets = wardrobe(world, human, equipment, audio);
   const pilot = piloting({ human, world, combat, notice });
   // Keep the player's origin at ground level for collisions and targeting.
   // The root bones inherit the saddle offset, including its run-cycle motion.
@@ -77,7 +81,7 @@ export function createMounts({ human, world, combat, equipment, notice, grounded
   for (const b of human.bones) if (b.parent === human.mesh) rider.add(b);
   const seat = new T.Vector3();
   function draw() {
-    if (panel.hidden) return;
+    if (panel.hidden || sets.active) return;
     const owned = horses.filter((h) => collected(state, h.id));
     $('mountCount').textContent = '已收集　' + owned.length + ' / ' + horses.length;
     $('allMounts').setAttribute('aria-pressed', !ownedOnly);
@@ -131,6 +135,7 @@ export function createMounts({ human, world, combat, equipment, notice, grounded
   }
   function close() {
     if (panel.hidden) return false;
+    sets.close();
     panel.hidden = true;
     button.setAttribute('aria-expanded', 'false');
     audio.play('bookClose');
@@ -144,9 +149,22 @@ export function createMounts({ human, world, combat, equipment, notice, grounded
     button.setAttribute('aria-expanded', 'true');
     preview ??= showcase(world);
     if (current) selected = current;
-    draw();
+    switchTab(false);
     audio.play('bookOpen');
   }
+  function switchTab(outfits) {
+    panel.classList.toggle('outfits', outfits);
+    $('mountTab').setAttribute('aria-pressed', !outfits);
+    $('setTab').setAttribute('aria-pressed', outfits);
+    $('collectionIcon').src = outfits ? '/data/' + human.role + '.webp' : '/data/bayHorse.webp';
+    if (outfits) sets.open(preview.renderer);
+    else {
+      sets.close();
+      draw();
+    }
+  }
+  $('setTab').onclick = () => switchTab(true);
+  $('mountTab').onclick = () => switchTab(false);
   $('ownedMounts').onclick = () => {
     ownedOnly = true;
     if (!collected(state, selected.id)) selected = horses[0];
@@ -223,7 +241,10 @@ export function createMounts({ human, world, combat, equipment, notice, grounded
     notice(h.label + '　' + (h.airSpeed ? '空格起飞 · X 下降 · 松开悬停' : speedText(h)));
   }
   function update(dt, base) {
-    if (!panel.hidden) preview(selected.id, dt);
+    if (!panel.hidden) {
+      if (sets.active) sets.update(dt);
+      else preview.render(selected.id, dt);
+    }
     if (!current) return;
     if (!combat.alive || combat.inCombat) {
       dismount();
@@ -256,6 +277,7 @@ export function createMounts({ human, world, combat, equipment, notice, grounded
   }
   return {
     pilot,
+    sets,
     sit,
     unseat: () => rider.position.setScalar(0),
     get activeRig() {

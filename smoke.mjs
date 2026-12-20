@@ -26,10 +26,17 @@ try {
   });
   await page.goto('http://127.0.0.1:' + server.address().port + '/?test');
   const wait = (fn) => page.waitForFunction(fn, null, { timeout: 12000 });
-  await wait(() => window.demo?.renderer.info.render.triangles > 10000);
+  await page.waitForFunction(
+    () =>
+      window.demo?.renderer.info.render.triangles > 10000 &&
+      ['wolf', 'boar'].every((kind) => demo.animals.some((a) => a.kind === kind)),
+    null,
+    { timeout: 60000 },
+  );
   const state = () =>
     page.evaluate(() =>
       [demo.human, ...demo.animals].map((a) => ({
+        id: a.mesh.id,
         pos: a.mesh.position.toArray(),
         bones: a.bones.length,
         clip: a.animation,
@@ -38,7 +45,12 @@ try {
       })),
     );
   const initial = await state();
-  assert.equal(initial.length, 8);
+  // Elwynn spawns are streamed in batches. Track each actor by its own ID.
+  for (const kind of ['deer', 'rabbit', 'sheep', 'wolf', 'boar'])
+    assert(
+      initial.some((a) => a.kind === kind),
+      'missing ' + kind,
+    );
   assert.equal(initial[0].bones, 215);
   await page.waitForTimeout(350);
   await page.screenshot({ path: '.cache/goldshire.jpg', quality: 94 });
@@ -48,8 +60,9 @@ try {
   await page.screenshot({ path: '.cache/run.jpg', quality: 92 });
   await kb.up('w');
   const later = await state();
-  initial.forEach((a, i) => {
-    const b = later[i];
+  initial.forEach((a) => {
+    const b = later.find((actor) => actor.id === a.id);
+    assert(b, a.kind + ' unexpectedly unloaded near spawn');
     assert(b.matrix.every(Number.isFinite), a.kind + ' non-finite transform');
     assert.notDeepEqual(a.matrix, b.matrix, a.kind + ' frozen skeleton');
     console.log(a.kind, a.bones, 'bones, animated');
@@ -96,7 +109,11 @@ try {
   await wait(() => demo.human.mesh.rotation.z > 1);
   await kb.press('Home');
   const final = await state();
-  final.slice(1).forEach((a, i) => assert.notDeepEqual(a.pos, initial[i + 1].pos, a.kind + ' stationary'));
+  for (const a of initial.slice(1)) {
+    const b = final.find((actor) => actor.id === a.id);
+    assert(b, a.kind + ' unexpectedly unloaded near spawn');
+    assert.notDeepEqual(a.pos, b.pos, a.kind + ' stationary');
+  }
   const checks = await page.evaluate(() => {
     const { world, human } = demo;
     const q = human.mesh.position.clone();

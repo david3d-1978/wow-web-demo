@@ -118,6 +118,7 @@ export function particles(scene, maps) {
         wind: new V(...e.wind),
         gravity: new V(...e.gravity),
         live: [],
+        time: 0,
         elapsed: 0,
         active: false,
         spell,
@@ -179,6 +180,26 @@ export function particles(scene, maps) {
               src.elapsed--;
               live.push(spawn(src, age - dt));
             }
+          }
+        }
+      } else if (src.owner && e.emission?.[1].length > 1) {
+        // Some attached effects (e.g. Rift Stalker lightning) pulse on a
+        // global sequence. Negative rate keys delimit silent intervals.
+        const [period, keys] = e.emission;
+        if (!src.active) {
+          src.time = 0;
+          src.elapsed = 0.99;
+          src.active = true;
+        }
+        const steps = Math.ceil(dt * 120);
+        for (let j = 0; j < steps; j++) {
+          const step = dt / steps;
+          const rate = sample(keys, src.time % period);
+          src.elapsed += Math.max(0, rate) * step;
+          src.time += step;
+          while (src.elapsed >= 1) {
+            src.elapsed--;
+            live.push(spawn(src, -j * step));
           }
         }
       } else {

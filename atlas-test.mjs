@@ -110,7 +110,7 @@ try {
   await click('#questAction');
   await click('#toggleMap');
   await region(37);
-  assert.equal(await page.locator('[data-pin^="farmer-"]').count(), 2);
+  assert.equal(await page.locator('[data-pin^="farmer-"]').count(), 5);
   await click('[data-point=farmer]');
   await wait(() => !document.getElementById('mapDetails').hidden);
   await shot('world-objective');

@@ -11,6 +11,7 @@
 #minePanel,
 #mineChart,
 #mineConfirm,
+#mineUse,
 #mineGate {
   pointer-events: auto;
   color: #fce7ba;
@@ -64,12 +65,14 @@
 #passage button,
 #minePanel button,
 #mineConfirm button,
+#mineUse,
 #mineGate {
   color: #ffdf82;
   background: url(/data/quest-button.webp) center/100% 100%;
   padding: 7px 17px;
   text-shadow: 1px 2px 2px black;
 }
+#mineUse,
 #mineGate {
   position: absolute;
   top: 69%;
@@ -131,6 +134,7 @@
 }
 #minePanel button:hover,
 #mineConfirm button:hover,
+#mineUse:hover,
 #mineGate:hover {
   filter: brightness(1.35);
 }

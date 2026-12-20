@@ -1,4 +1,5 @@
 // The order in each branch is also the prerequisite order for loading a save.
+import { rangedTrees, rangedStats } from './ranged.js';
 export const trees = [
   {
     id: 'arms',
@@ -80,16 +81,24 @@ export const trees = [
     ],
   },
 ];
-export const nodes = trees.flatMap((t) => t.nodes);
-export const special = nodes
-  .filter((n) => n.skill)
-  .map((n) => ({ id: n.id, label: n.name, talent: true, ...n.skill }));
+function catalog(trees) {
+  const nodes = trees.flatMap((t) => t.nodes);
+  const special = nodes
+    .filter((n) => n.skill)
+    .map((n) => ({ id: n.id, label: n.name, talent: true, ...n.skill }));
+  return { trees, nodes, special };
+}
+const warrior = catalog(trees);
+const schools = { mage: catalog(rangedTrees.mage), archer: catalog(rangedTrees.archer) };
+export const schoolFor = (role) => schools[role] ?? warrior;
+export const { nodes, special } = warrior;
 const limit = nodes.reduce((sum, n) => sum + (n.max ?? 1), 0);
 export const total = (level) => Math.min(level, limit);
 export const spent = (build, list = nodes) => list.reduce((sum, n) => sum + (build[n.id] ?? 0), 0);
 export const unlocked = (build, n) => !n.requires || n.requires.some((id) => build[id] > 0);
 export function loadBuild(state) {
-  const saved = state.talents,
+  const { nodes } = schoolFor(state.role),
+    saved = state.talents,
     build = {};
   for (const n of nodes) {
     const rank = saved?.[n.id];
@@ -98,7 +107,7 @@ export function loadBuild(state) {
       rank > 0 &&
       rank <= (n.max ?? 1) &&
       unlocked(build, n) &&
-      spent(build) + rank <= total(state.level)
+      spent(build, nodes) + rank <= total(state.level)
     )
       build[n.id] = rank;
   }
@@ -106,11 +115,12 @@ export function loadBuild(state) {
 }
 export function combatStats(t) {
   return {
-    attack: 2 * (t.mastery ?? 0),
-    armor: 10 * (t.toughness ?? 0),
-    health: 10 * (t.vitality ?? 0),
-    crit: 0.13 + 0.05 * (t.cruelty ?? 0),
-    swing: t.flurry ? 0.85 : 1,
+    ...rangedStats(t),
+    attack: 2 * (t.mastery ?? t.mind ?? 0),
+    armor: 10 * (t.toughness ?? 0) + (t.iceArmor ? 25 : 0),
+    health: 10 * (t.vitality ?? 0) + 12 * (t.endurance ?? 0),
+    crit: 0.13 + 0.05 * (t.cruelty ?? t.molten ?? 0) + 0.03 * (t.lethal ?? 0),
+    swing: t.flurry || t.quiver ? 0.85 : 1,
   };
 }
 export function modifySkill(a, t) {

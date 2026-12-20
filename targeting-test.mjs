@@ -14,7 +14,10 @@ try {
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto('http://127.0.0.1:' + server.address().port + '/?test');
-  await page.waitForFunction(() => window.demo);
+  await page.waitForFunction(() => window.demo?.animals[4]?.kind === 'wolf');
+  // Finish the local spawn batches before laying out the cone fixture.
+  await page.waitForFunction(() => demo.animals.some((a) => a.kind === 'boar'));
+  await page.waitForTimeout(650);
   const key = (k) => page.keyboard.press(k);
   const tab = async (expected) => {
     await key('Tab');
@@ -39,7 +42,7 @@ try {
     animals.forEach((a, i) => {
       a.timer = 90;
       a.dest = null;
-      const [dist, angle] = layout[i],
+      const [dist, angle] = layout[i] ?? [65, 120],
         yaw = human.mesh.rotation.z + (angle * Math.PI) / 180;
       const x = human.mesh.position.x + dist * Math.cos(yaw),
         y = human.mesh.position.y + dist * Math.sin(yaw);
@@ -48,7 +51,7 @@ try {
     });
   });
   await tab('森林鹿');
-  await tab('森林狼');
+  await tab(await page.evaluate(() => demo.animals[4].level + '级 森林狼'));
   await tab('森林鹿');
   await page.waitForTimeout(1550);
   await tab('森林鹿');

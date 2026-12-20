@@ -1,5 +1,8 @@
 import * as T from '/three/three.module.js';
 
+// Shared by streamed WMO batches. No material churn at dusk.
+export const darkness = { value: 0 };
+
 // Track keys store time followed by one or more components.
 export function sample(keys, t, c = 1, fallback = 1, step = false) {
   if (!keys?.length) return fallback;
@@ -109,12 +112,94 @@ export function material(maps, tex, mode, fx, ambient, cast) {
         );
     };
   }
+  if (fx.window) {
+    const compile = mat.onBeforeCompile,
+      key = mat.customProgramCacheKey();
+    mat.customProgramCacheKey = () => key + '-glass';
+    mat.onBeforeCompile = (s, renderer) => {
+      compile.call(mat, s, renderer);
+      s.uniforms.nightGlow = darkness;
+      s.fragmentShader =
+        'uniform float nightGlow;\n' +
+        s.fragmentShader.replace(
+          '#include <opaque_fragment>',
+          `float pane = smoothstep(.055,.34,dot(diffuseColor.rgb,vec3(.32,.55,.13)));
+         outgoingLight += nightGlow * pane * (diffuseColor.rgb * vec3(1.35,.91,.55) + vec3(.24,.092,.012));
+         #include <opaque_fragment>`,
+        );
+    };
+  }
   return mat;
+}
+
+// Local flame / glass centers in the client M2 coordinate system.
+const fixtures = {
+  189825: [0.09, 0.96, 2.86],
+  198303: [0.09, 0.96, 2.86],
+  368829: [-0.24, 0.03, 4.32],
+  190613: [0, 0, 3.2],
+  190614: [0, 0, 3.3],
+  198327: [0, 0, 0.44],
+  198328: [0, 0, 0.44],
+  198292: [0, 0, -0.45],
+  197437: [0.04, -0.08, 0.68],
+  199815: [0, 0, 2.12],
+  199820: [0, 0, 2],
+  199823: [-0.19, 0, 0.25],
+};
+
+// Distant fixtures keep their halos even outside the point-light pool.
+function lampHalos(scene) {
+  const positions = new T.BufferAttribute(new Float32Array(128 * 3), 3).setUsage(T.DynamicDrawUsage);
+  const g = new T.BufferGeometry();
+  g.setAttribute('position', positions);
+  const points = new T.Points(
+    g,
+    new T.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      blending: T.AdditiveBlending,
+      uniforms: { night: darkness },
+      vertexShader: `
+      varying float falloff;
+      void main(){
+        vec4 p=modelViewMatrix*vec4(position,1.);
+        falloff=(1.-smoothstep(58.,100.,-p.z))*smoothstep(.3,2.,-p.z);
+        gl_Position=projectionMatrix*p;
+        gl_PointSize=clamp(1120./max(.5,-p.z),6.,144.);
+      }`,
+      fragmentShader: `
+      varying float falloff;
+      uniform float night;
+      void main(){
+        float r=length(gl_PointCoord-.5)*2.;
+        gl_FragColor=vec4(1.,.65,.19,falloff*night*(.36*exp(-5.*r*r)+.44*exp(-80.*r*r)));
+      }`,
+    }),
+  );
+  points.frustumCulled = false;
+  scene.add(points);
+  return (near) => {
+    let n = 0;
+    if (darkness.value > 0.02)
+      for (const s of near) {
+        if (!s.fixture) continue;
+        s.position.toArray(positions.array, n++ * 3);
+        if (n === positions.count) break;
+      }
+    points.visible = n > 0;
+    if (n) {
+      positions.needsUpdate = true;
+      g.setDrawRange(0, n);
+    }
+  };
 }
 
 // Keep a fixed light count so walking between buildings never recompiles
 // all shaders. The tavern has no MOLT lights: use the actual fire locations.
 export function localLights(scene, sources = []) {
+  const halos = scene && lampHalos(scene),
+    near = [];
   const pool = Array.from({ length: scene ? 4 : 0 }, () => {
     const light = new T.PointLight(0xffb462, 0, 7, 2);
     scene.add(light);
@@ -131,6 +216,10 @@ export function localLights(scene, sources = []) {
     });
   }
   function doodad(id, obj, matrix, rig) {
+    if (fixtures[id] && !obj.lamps?.length) {
+      add(matrix, fixtures[id], 0xffb45a, 16, 10, true);
+      sources.at(-1).fixture = true;
+    }
     for (const lamp of obj.lamps ?? []) {
       add(matrix, lamp.position, 0xffffff, 1, 1);
       const bone = rig?.bones[lamp.bone];
@@ -145,16 +234,19 @@ export function localLights(scene, sources = []) {
       const large = id === '190890';
       add(matrix, center.toArray(), 0xffb363, large ? 14 : 4.5, large ? 9 : 5.8, true);
     }
-    if (id === '198291') add(matrix, [0, 0, -0.45], 0xffc373, 6, 6, true);
+    if (id === '198291') add(matrix, [0, 0, 0.53], 0xffc373, 6, 6, true);
   }
   function update(cam, clock) {
+    near.length = 0;
     for (const src of sources) {
       if (src.bone) src.position.copy(src.offset).applyMatrix4(src.bone.matrixWorld);
       src.d = src.position.distanceToSquared(cam.position);
+      if (src.d < 400 || (src.fixture && darkness.value > 0.02 && src.d < 10000)) near.push(src);
     }
-    sources.sort((a, b) => a.d - b.d);
+    near.sort((a, b) => a.d - b.d);
+    halos?.(near);
     pool.forEach((light, i) => {
-      const s = sources[i];
+      const s = near[i];
       if (!s || s.d > 400) {
         light.intensity = 0;
         return;
@@ -173,7 +265,11 @@ export function localLights(scene, sources = []) {
       const pulse = s.flicker
         ? 1 + 0.07 * Math.sin(clock * 9 + s.phase) + 0.04 * Math.sin(clock * 17 + s.phase)
         : 1;
-      light.intensity = s.intensity * pulse * Math.min(1, (400 - s.d) / 140);
+      light.intensity =
+        s.intensity *
+        pulse *
+        Math.min(1, (400 - s.d) / 140) *
+        (s.fixture ? 0.12 + 1.8 * darkness.value : 1 + 0.55 * darkness.value);
     });
   }
   return { add, doodad, update, pool, sources };

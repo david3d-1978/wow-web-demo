@@ -2,6 +2,7 @@
 
 import struct
 import sys
+from pathlib import Path
 from threading import Lock
 from functools import lru_cache
 import numpy as np
@@ -13,10 +14,38 @@ from PIL import Image
 from io import BytesIO
 from collections import defaultdict
 import json
+import tier_sets
 
 pack_lock = Lock()
 images = {}
 tile_version = f"{build}-v4"
+# CASC FileDataIDs only. The browser requests one track at a time.
+MUSIC = {
+    "forestDay": [53492, 53493, 53494],
+    "forestNight": [53495, 53496, 53497, 53498],
+    "stormwind": [53211, 53205, 53206, 53207, 53208],
+    "inn": [53737, 53738, 53748, 53749, 53750, 53751],
+    "westfallDay": [441848, 441849, 53680],
+    "westfallNight": [441849, 441848, 53682],
+    "tunnel": [53231, 53232],
+    "deadmines": [53240, 53243, 53244, 53245, 53246],
+}
+AMBIENCE = {
+    "forestDay": 539131,
+    "forestNight": 539108,
+    "cityDay": 537411,
+    "cityNight": 537413,
+    "westfallDay": 539006,
+    "westfallNight": 539121,
+    "inn": 537422,
+    "cave": 537385,
+    "deadmines": 539071,
+    "rain": 538981,
+    "storm": 538982,
+    "thunder1": 656081,
+    "thunder2": 656083,
+    "thunder3": 656085,
+}
 blob = bytearray()
 textures = {}
 props = defaultdict(list)
@@ -82,15 +111,46 @@ def encode_texture(key, compact=False):
     return webp(im, lossless=True, exact=True)
 
 
-def outfit():
-    body = blp(120191)
+# M2, skin, upper/lower face, hair texture and hairstyle. Base clothes stay under all gear.
+AVATARS = {
+    "human": (119940, 120191, 120061, 119941, None, 1),
+    "humanFemale": (119563, 119887, 119715, 119564, 119900, 4),
+    "elfMale": (1853408, 1098758, 1098515, None, 1100314, 2),
+    "elfFemale": (1839709, 1098217, 1097964, None, 1100395, 3),
+}
+LOOKS = json.loads(
+    Path(__file__).with_name("appearances.json").read_text(encoding="utf8")
+)
+PLAYERS = {row[0] for row in AVATARS.values()} | {v["model"] for v in LOOKS.values()}
+
+
+def outfit(key):
+    _, skin, upper, lower, _, _ = AVATARS[key]
+    body = blp(skin).copy()
+    # SDR has a 1024 x 512 atlas with a dedicated right half for the face.
+    overlays = []
+    if lower:
+        overlays = [(upper, 0, 320, 64), (lower, 0, 384, 128)]
+    else:
+        body.alpha_composite(blp(upper), (512, 0))
+        if key == "elfFemale":
+            body.alpha_composite(blp(1112563), (512, 0))
+    if key == "human":
+        overlays += [
+            (120254, 0, 320, 64),
+            (120224, 0, 384, 128),
+            (119384, 0, 384, 128),
+            (119474, 0, 320, 64),
+        ]
+    for fid, x, y, h in overlays:
+        body.alpha_composite(blp(fid).resize((256, h)), (x, y))
+    underclothes(body)
+    save_image(body.convert("RGB"), key + ".webp", lossless=True)
+    textures[key] = len(textures)
+
+
+def underclothes(body):
     for fid, x, y, h in [
-        (120061, 0, 320, 64),
-        (119941, 0, 384, 128),
-        (120254, 0, 320, 64),
-        (120224, 0, 384, 128),
-        (119384, 0, 384, 128),
-        (119474, 0, 320, 64),
         (151146, 0, 0, 128),
         (148742, 0, 128, 128),
         (160054, 256, 128, 64),
@@ -101,28 +161,56 @@ def outfit():
         (152647, 256, 448, 64),
     ]:
         body.alpha_composite(blp(fid).resize((256, h)), (x, y))
-    save_image(body.convert("RGB"), "human.webp", lossless=True)
-    textures["human"] = len(textures)
 
 
-def skeleton(m, scenery=False, external=None, citizen=False, flying=False):
+def skin_image(key, skin, face, color, feature):
+    spec = LOOKS[key]
+    body = blp(spec["skin"][skin]).copy()
+    body.alpha_composite(blp(spec["face"][face][skin]), (512, 0))
+    if "scalp" in spec:
+        body.alpha_composite(blp(spec["scalp"][color]), (512, 0))
+    if feature and "marks" in spec:
+        body.alpha_composite(blp(spec["marks"][feature - 1][color]), (512, 0))
+    underclothes(body)
+    return webp(body.convert("RGB"), lossless=True)
+
+
+def skeleton(
+    m,
+    scenery=False,
+    external=None,
+    citizen=False,
+    flying=False,
+    skel=None,
+    player=False,
+):
     # M2CompBone pivots are in model space. Three bones use offsets from their parents.
-    n, o = pair(m, 44)
+    # SKEL separates bone tracks and sequence headers into two address spaces.
+    sequences = skel["SKS1"] if skel else m
+    if skel:
+        m = skel["SKB1"]
+    n, o = pair(m, 0 if skel else 44)
     bones = []
     for i in range(n):
         p = o + i * 88
         parent = struct.unpack_from("<h", m, p + 8)[0]
         bones.append([parent, *struct.unpack_from("<3f", m, p + 76)])
     seq = {}
-    loops = table(m, 20, "I").tolist()
-    ns, os = pair(m, 28)
+    shared_tracks = {}
+    loops = table(sequences, 0 if skel else 20, "I").tolist()
+    ns, os = pair(sequences, 8 if skel else 28)
     for j in range(ns):
         sid, variant, duration, speed, flags = struct.unpack_from(
-            "<HHIfI", m, os + j * 64
+            "<HHIfI", sequences, os + j * 64
         )
         # AFID clips keep the M2Track array descriptors inside MD21, but point
         # their timestamps and values into a separate .anim file.
         extra = (external or {}).get(sid)
+        # Smite needs only his combat and movement clips. Elves use the player list.
+        if skel and not player and sid not in (0, 1, 5, 9, 17, 18, 25, 26, 27, 53, 87):
+            continue
+        if not player and sid in (48, 49, 50, 51, 52, 54):
+            continue
         if flying and sid not in (0, 4, 5, 13, 229, 233, 234, 321, 322):
             continue
         if citizen and sid not in (0, 4, 60, 66, 67):
@@ -131,7 +219,8 @@ def skeleton(m, scenery=False, external=None, citizen=False, flying=False):
             (
                 sid != 0
                 if scenery
-                else sid
+                else (not skel or player)
+                and sid
                 not in (
                     0,
                     1,
@@ -144,6 +233,22 @@ def skeleton(m, scenery=False, external=None, citizen=False, flying=False):
                     15,
                     16,
                     17,
+                    18,
+                    19,
+                    21,
+                    22,
+                    23,
+                    27,
+                    28,
+                    29,
+                    46,
+                    48,
+                    49,
+                    50,
+                    51,
+                    52,
+                    54,
+                    87,
                     53,
                     58,
                     24,
@@ -156,6 +261,12 @@ def skeleton(m, scenery=False, external=None, citizen=False, flying=False):
                     59,
                     91,
                     654,
+                    146,
+                    147,
+                    148,
+                    149,
+                    150,
+                    151,
                 )
             )
             or variant
@@ -164,12 +275,15 @@ def skeleton(m, scenery=False, external=None, citizen=False, flying=False):
             continue
         payload = read(extra) if extra and not flags & 32 else m
         if payload[:4] == b"AFM2":
-            payload = dict(chunks(payload, False))["AFM2"]
+            payload = dict(chunks(payload, False))["AFSB" if skel else "AFM2"]
         tracks = []
         for i in range(n):
             for k in range(3):
                 p = o + i * 88 + 16 + k * 20
                 inter, gl = struct.unpack_from("<Hh", m, p)
+                if p in shared_tracks:
+                    tracks.append(shared_tracks[p])
+                    continue
                 ix = 0 if gl >= 0 else j
                 if min(u(m, p + 4), u(m, p + 12)) <= ix:
                     continue
@@ -206,6 +320,8 @@ def skeleton(m, scenery=False, external=None, citizen=False, flying=False):
                         loops[gl] / 1000 if gl >= 0 else 0,
                     ]
                 )
+                if gl >= 0:
+                    shared_tracks[p] = tracks[-1]
         seq[sid] = [duration / 1000, tracks]
     return dict(
         bones=bones,
@@ -298,7 +414,7 @@ def channel(m, p, kind, width):
     ]
 
 
-def model(fid, skins=None, equipment=False, spell=False, citizen=False):
+def model(fid, skins=None, equipment=False, spell=False, citizen=False, custom=False):
     c = dict(chunks(read(fid), False))
     m = c["MD21"]
     s = read(u(c["SFID"]))
@@ -315,18 +431,54 @@ def model(fid, skins=None, equipment=False, spell=False, citizen=False):
         batch = struct.unpack_from("<BB11H", s, ob + 24 * i)
         section = batch[3]
         gid, level, _, _, start, count = struct.unpack_from("<6H", s, os + section * 48)
-        if fid == 119940 and gid not in {
+        if fid == 968705 and gid not in {
             0,
             1,
+            101,
+            201,
             401,
-            403,
-            501,
-            503,
-            701,
+            702,
             1301,
-            1502,
+            1601,
+            1701,
             1801,
+            2201,
+            2401,
+            3201,
+            3301,
+            3601,
+            3701,
+            3901,
+            5101,
         }:
+            continue
+        if (
+            fid in PLAYERS
+            and not (custom and (gid < 10 or 100 <= gid < 400 or gid == 1901))
+            and gid
+            not in {
+                2001,
+                2201,
+                2301,
+                1702,
+                2,
+                3,
+                4,
+                702,
+                1302,
+                1802,
+                0,
+                1,
+                401,
+                403,
+                501,
+                503,
+                701,
+                1301,
+                1502,
+                1801,
+            }
+        ):
             continue
         if not count:
             continue
@@ -334,13 +486,19 @@ def model(fid, skins=None, equipment=False, spell=False, citizen=False):
         tid = int(lookup[batch[9]])
         kind = u(m, u(m, 84) + 16 * tid)
         tex = (skins or {}).get(kind, u(c["TXID"], 4 * tid))
+        if custom and tex == 120792:
+            # Some retail builds omit the original male night elf glow.
+            try:
+                casc_index.locate(tex)
+            except KeyError:
+                tex = 120591
         if not tex:
             continue
         start += level << 16
         if start + count > len(tri):
             continue
         part = [
-            texture(tex, opaque=tex != "human" and blend in (0, 3, 5, 6)),
+            texture(tex, opaque=tex not in AVATARS and blend in (0, 3, 5, 6)),
             len(indices),
             count,
             blend,
@@ -365,8 +523,11 @@ def model(fid, skins=None, equipment=False, spell=False, citizen=False):
                     weight = channel(m, u(m, 92) + 20 * index, "h", 1)
                     if weight and (len(weight[1]) > 1 or weight[1][0][1] != 1):
                         fx["weight"] = weight
-        if fid == 119940:
+        if fid in PLAYERS:
             fx["geoset"] = gid
+            fx["fixedMap"] = kind in (0, 6)
+            if custom and kind == 6:
+                fx["hair"] = True
         part.append(fx)
         # City outfits are fixed. Adjacent sections with identical opaque
         # or alpha-tested materials can be drawn in a single call.
@@ -381,30 +542,70 @@ def model(fid, skins=None, equipment=False, spell=False, citizen=False):
         else:
             parts.append(part)
         indices.extend(tri[start : start + count])
+    # HD player models store every customization in one vertex array.
+    # Compact the fixed NPC skin with the same remap for its bone weights.
+    used = slice(None)
+    if fid == 968705 or fid in PLAYERS:
+        used, indices = np.unique(indices, return_inverse=True)
+        vert = vert[used]
     item = dict(
         v=pack(vert[:, [0, 1, 2, 5, 6, 7, 8, 9]]), t=pack(indices, "H"), parts=parts
     )
     if skins and not equipment:
         extra = {}
-        if citizen or fid in (
-            124467,
-            124490,
-            124540,
-            124482,
-            124444,
-            124463,
-            124547,
-            124472,
-            124475,
-            124478,
-            119940,
+        if (
+            citizen
+            or fid in PLAYERS
+            or fid
+            in (
+                124467,
+                124490,
+                124540,
+                124482,
+                124444,
+                124463,
+                124448,
+                124544,
+                124547,
+                124472,
+                124475,
+                124478,
+            )
         ):
             extra = {
                 a: f
                 for a, b, f in struct.iter_unpack("<HHI", c.get("AFID", b""))
-                if not b and a in ((61, 74) if fid == 119940 else (60, 66, 67))
+                if not b
+                and a in ((51, 52, 54, 61, 74) if fid in PLAYERS else (60, 66, 67))
             }
-        item.update(skeleton(m, external=extra, citizen=citizen, flying=fid == 124298))
+        skel = (
+            dict(chunks(read(u(c["SKID"])), False))
+            if fid == 968705 or (fid in PLAYERS and "SKID" in c)
+            else None
+        )
+        if skel and fid in PLAYERS:
+            extra = {
+                a: f
+                for a, b, f in struct.iter_unpack("<HHI", skel["AFID"])
+                if not b and a in (51, 52, 54, 61, 74)
+            }
+            item["fingerKeys"] = table(skel["SKB1"], 8, "h")[8:18].tolist()
+        item.update(
+            skeleton(
+                m,
+                external=extra,
+                citizen=citizen,
+                flying=fid == 124298,
+                skel=skel,
+                player=fid in PLAYERS,
+            )
+        )
+        if skel:
+            att = skel["SKA1"]
+            item["sockets"] = dict(
+                struct.unpack_from("<IH", att, u(att, 4) + 40 * i)
+                for i in range(u(att))
+            )
         if fid in (125614, 125620, 124298):
             # Attachment 0 is the animated saddle, in model coordinates.
             item["seat"] = next(
@@ -414,7 +615,7 @@ def model(fid, skins=None, equipment=False, spell=False, citizen=False):
                 if attach == 0
             )
         item["skin"] = pack(
-            np.frombuffer(m, "B", 48 * n, p).reshape(-1, 48)[:, 12:20], "B"
+            np.frombuffer(m, "B", 48 * n, p).reshape(-1, 48)[used, 12:20], "B"
         )
     elif not equipment or u(m, 296):
         item["placements"] = [] if spell or equipment else props[fid]
@@ -470,6 +671,30 @@ def owner(x, y):
     )
 
 
+# MD_GoldMine, SpiderMine, dens and mountain caves in the streamed zones.
+CAVES = {110342, 110497, 110750, 110761, 110773, 111137, 111185, 111186, 111211, 111538}
+WINDOWS = {
+    127059,
+    130116,
+    130117,
+    130118,
+    130119,
+    130120,
+    130136,
+    130137,
+    130138,
+    130142,
+    130143,
+    130144,
+    130145,
+    130148,
+    130149,
+    464043,
+    464048,
+    464334,
+}
+
+
 def wmo_parts(fid, col, row):
     # Districts can share one distant pivot. Page group bounds, lights and
     # doodads separately, retaining a single shared mesh for ordinary houses.
@@ -479,7 +704,7 @@ def wmo_parts(fid, col, row):
     if len(bounds) <= 32 and np.max(np.abs(centers[:, :2]), initial=0) < 170:
         locs = [loc for loc in houses[fid] if owner(*loc[:2]) == (col, row)]
         if locs:
-            yield wmo(c, locs)
+            yield wmo(c, locs, cave=fid in CAVES)
         return
     for loc in houses[fid]:
         # Same ZYX transform as placement() in world.js.
@@ -503,10 +728,26 @@ def wmo_parts(fid, col, row):
         if groups:
             # The Moonbrook hideout has overlapping floors. MOPY includes
             # invisible walking surfaces and excludes decorative timber.
-            yield wmo(c, [loc], groups, owns, collision=fid == 108444)
+            yield wmo(
+                c, [loc], groups, owns, collision=fid == 108444, cave=fid in CAVES
+            )
 
 
-def wmo(c, locs, selected=None, owns=None, collision=False):
+# Standalone inns have their own WMO. Stormwind taverns share the city
+# root with other buildings, so identify their interior groups instead.
+INN_WMOS = {53, 133, 144, 153, 176}
+STORMWIND_TAVERNS = {
+    27366,
+    *range(27373, 27379),
+    *range(27445, 27450),
+    27807,
+    27835,
+    27839,
+    27872,
+}
+
+
+def wmo(c, locs, selected=None, owns=None, collision=False, cave=False):
     groups = []
     interior_props = set()
     ambient = np.frombuffer(c["MOHD"], "B", 3, 28)[::-1] / 255
@@ -557,11 +798,17 @@ def wmo(c, locs, selected=None, owns=None, collision=False):
                 if tex2:
                     part.append(dict(layer=texture(tex2, opaque=True)))
                     layered = True
+            if tex in WINDOWS:
+                if len(part) == 4:
+                    part.append({})
+                part[4]["window"] = True
             parts.append(part)
         entry = dict(
             v=pack(v), t=pack(np.frombuffer(sub["MOVI"], "H"), "H"), parts=parts
         )
-        if collision:
+        if cave:
+            entry["cave"] = True
+        if collision or cave:
             # MOPY has one pair (flags, material) per triangle. Keep the
             # invisible collision faces and omit decorative, non-solid ones.
             flags = np.frombuffer(sub["MOPY"], "B")[::2]
@@ -574,6 +821,9 @@ def wmo(c, locs, selected=None, owns=None, collision=False):
             )
         outside = bool(u(group, 8) & 0x48)
         if not outside:
+            entry["indoor"] = True
+            if u(c["MOHD"], 32) in INN_WMOS or u(group, 56) in STORMWIND_TAVERNS:
+                entry["inn"] = True
             interior_props.update(np.frombuffer(sub.get("MODR", b""), "H").tolist())
         if sub.get("MOCV"):
             # CImVector is BGRA. Preserve the portal blend of transition batches.
@@ -707,6 +957,11 @@ def terrain(col, row, entry, name):
         areas[y, x] = u(m, 52)
         if u(m) & 0x10000:
             holes[y, x] = np.frombuffer(m, "B", 8, 20)
+        elif any(m[60:62]):
+            # The legacy mask has one bit per 2x2 terrain cells.
+            bits = np.unpackbits(np.frombuffer(m, "B", 2, 60), bitorder="little")
+            blocks = bits.reshape(4, 4).repeat(2, axis=0).repeat(2, axis=1)
+            holes[y, x] = np.packbits(blocks, axis=1, bitorder="little")[:, 0]
         heights[y, x] = (
             np.frombuffer(dict(chunks(m[128:]))["MCVT"], "f")
             + struct.unpack_from("<f", m, 112)[0]
@@ -837,6 +1092,22 @@ def mine_surroundings():
     return structures, dict(land=land, pivot=pivot, plans=plans)
 
 
+def equip_player_items(actor, fid, only=None):
+    """Trainers use the same M2 attachments and weapons as the player."""
+    m = dict(chunks(read(fid), False))["MD21"]
+    actor["gear"] = [
+        [
+            struct.unpack_from("<H", m, u(m, 244) + 40 * slot + 4)[0],
+            model(mid, {2: skin}, True),
+            scale,
+            slot,
+            item,
+        ]
+        for slot, mid, skin, scale, item in MOUNTS
+        if only is None or item == only
+    ]
+
+
 def population(region):
     # Independent packs shared across the ADTs of each populated region.
     residents = [
@@ -845,6 +1116,7 @@ def population(region):
         ("noble", 124506, 124505),
         ("worker", 124490, 124492),
         ("mage", 124448, 124449),
+        ("ranger", 124544, 124545),
         ("priest", 124485, 124488),
         ("smith", 124482, 124484),
         ("host", 124467, 124466),
@@ -858,7 +1130,7 @@ def population(region):
             if r[0]
             in ("guard", "officer", "warrior", "smith", "host", "worker", "noble")
         ]
-    if region == "deadmines":
+    if region in ("deadmines", "kobolds"):
         residents = []
     actors = {
         name: model(fid, {11: skin}, citizen=True) for name, fid, skin in residents
@@ -866,7 +1138,7 @@ def population(region):
 
     def equip(name, fid, pieces):
         m = dict(chunks(read(fid), False))["MD21"]
-        sockets = dict(
+        sockets = actors[name].pop("sockets", None) or dict(
             struct.unpack_from("<IH", m, u(m, 244) + 40 * i) for i in range(u(m, 240))
         )
         actors[name]["gear"] = [
@@ -876,6 +1148,10 @@ def population(region):
         ]
 
     for name, fid, _ in residents:
+        if name in ("ranger", "mage"):
+            equip_player_items(
+                actors[name], fid, "shortBow" if name == "ranger" else "apprenticeStaff"
+            )
         if name in ("guard", "officer", "warrior"):
             equip(
                 name,
@@ -886,6 +1162,24 @@ def population(region):
                 ],
             )
     sounds = {}
+    if region == "kobolds":
+        # M2 attachment 1 follows the pick hand during work and attack.
+        for name, skin in (("miner", 124693), ("foreman", 124692)):
+            actors[name] = model(124691, {11: skin})
+            equip(
+                name,
+                124691,
+                [(1, 144607, 144609, 0.84 if name == "miner" else 1.0, "pick")],
+            )
+        for key, fid in dict(
+            koboldAggro=553311,
+            koboldWound=553313,
+            koboldSwing=553319,
+            koboldDeath=553318,
+            koboldPick=569801,
+            koboldPickB=569811,
+        ).items():
+            sounds[key] = pack(np.frombuffer(read(fid), "B"), "B")
     if region in ("westfall", "deadmines"):
         actors["miner"] = model(124490, {11: 124491})
         equip("miner", 124490, [(1, 144607, 144609, 1.12, "pick")])
@@ -918,6 +1212,36 @@ def population(region):
         for fid in (197803, 197804):
             props.pop(fid, None)
         scenery = prop_models()
+        # Game objects use the same packed bone clips as creatures. Placement,
+        # collision and animation state belong to the current instance.
+        for key, fid in dict(
+            gate=197804, ironGate=197803, cannon=198082, powder=198173, chest=196976
+        ).items():
+            actors[key] = model(fid, {99: 0})
+        actors["goblin"] = model(124224, {11: 124223})
+        equip(
+            "goblin",
+            124224,
+            [
+                (1, 144416, 144417, 1, "axe"),
+                (1, 147339, 147342, 0.77, "harpoon"),
+                (1, 146643, 146644, 1.1, "maul"),
+            ],
+        )
+        actors["parrot"] = model(125395, {11: 125403})
+        actors["golem"] = model(124243, {99: 0})
+        actors["cookie"] = model(125024, {11: 125038})
+        equip("cookie", 125024, [(1, 146645, 146647, 1, "tenderizer")])
+        actors["smite"] = model(968705, {1: 974717, 8: 976670, 6: 976670, 19: 976670})
+        equip(
+            "smite",
+            968705,
+            [
+                (1, 144416, 144419, 1.55, "axe"),
+                (2, 144416, 144418, 1.55, "second"),
+                (1, 146737, 146736, 1.12, "hammer"),
+            ],
+        )
         actors["shredder"] = model(124225, {12: 124228, 13: 124231})
         actors["ogre"] = model(125263, {11: 125281})
         equip("ogre", 125263, [(1, 146643, 146644, 1.6, "maul")])
@@ -934,6 +1258,11 @@ def population(region):
                 gear.append((2, 146068, 146071, 1.12, "knife"))
             equip(kind, 124553, gear)
         for kind, ids in {
+            "parrot": (558085, 558088, 558091),
+            "golem": (551618, 551629, 551623),
+            "goblin": (550748, 550752, 550762),
+            "cookie": (555997, 556003, 555995),
+            "smite": (542892, 542889, 542895),
             "rogue": (540727, 540723, 540722),
             "shredder": (550823, 550821, 550829),
             "ogre": (557656, 557659, 557653),
@@ -947,6 +1276,15 @@ def population(region):
             edwin25=547947,
             edwinSlay=547943,
             mineDoor=566593,
+            gateOpen=565718,
+            gateBlast=566475,
+            cannonFire=566101,
+            alarm=555866,
+            alarm2=555865,
+            axes=555864,
+            hammer=555867,
+            ogreCall=559125,
+            whistle=566431,
         ).items():
             sounds[key] = pack(np.frombuffer(read(fid), "B"), "B")
         return dict(
@@ -955,6 +1293,12 @@ def population(region):
             buildings={"mine": mine, **structures},
             props=scenery,
             interior=maps,
+            spells={
+                name: model(fid, spell=True)
+                for name, fid in dict(
+                    blast=165744, acid=165533, slag=165537, chill=165535, venom=166643
+                ).items()
+            },
             bridge=texture(127283, opaque=True),
             textures=list(textures),
         )
@@ -995,15 +1339,75 @@ def airways():
     return nodes
 
 
+def dress_avatar(hero, fid, helms=None):
+    human = dict(chunks(read(fid), False))["MD21"]
+    sockets = hero.get("sockets") or dict(
+        struct.unpack_from("<IH", human, u(human, 244) + 40 * i)
+        for i in range(u(human, 240))
+    )
+    hero["sockets"] = {slot: sockets[slot] for slot in (0, 1, 2, 5, 6, 11)}
+    hero["leftHand"] = sockets[2]
+    # Only helmets have race-specific geometry. Share weapons and shoulders in the browser.
+    if helms:
+        hero["helms"] = {
+            item: model(helms[str(mid)], {2: skin}, True)
+            for slot, mid, skin, _, item in MOUNTS
+            if slot == 11
+        }
+    elif fid == 119940:
+        equip_player_items(hero, fid)
+    else:
+        hero["helms"] = {}
+        for slot, mid, skin, _, item in MOUNTS:
+            if slot != 11:
+                continue
+            offset = (
+                1 if fid == 119563 else (8 if mid == 139630 else 10) + (fid == 1839709)
+            )
+            hero["helms"][item] = model(mid - offset, {2: skin}, True)
+    # Ignore missing key bones. -1 is also every root's parent.
+    keys = hero.pop("fingerKeys", None)
+    fingers = {int(i) for i in (keys or table(human, 52, "h")[8:18]) if i >= 0}
+    for i, bone in enumerate(hero["bones"]):
+        if bone[0] in fingers:
+            fingers.add(i)
+    grip = [track for track in hero["clips"][15][1] if track[0] in fingers]
+    for clip in hero["clips"].values():
+        clip[1] = [track for track in clip[1] if track[0] not in fingers] + grip
+
+
+def appearance_pack(key):
+    spec = LOOKS[key]
+    fid = spec["model"]
+    hero = model(fid, {1: spec["skin"][0], 2: 137367, 6: spec["hair"][0]}, custom=True)
+    hero.update(female=key.endswith("Female"), custom=key)
+    dress_avatar(hero, fid, spec["helm"])
+    hair = [texture(f) for f in spec["hair"]]
+    return dict(actor=hero, textures=list(textures), hair=hair)
+
+
 def shared():
-    outfit()
+    for key, fid in {
+        "races": 131152,
+        "dice": 131147,
+        "sex": 131149,
+        "factions": 131148,
+        "rotate": 131156,
+    }.items():
+        save_image(blp(fid), key + ".webp", lossless=True)
+    for key in AVATARS:
+        outfit(key)
     animals = {
         "falconer": (124475, {11: 124476}),
         "gryphon": (124298, {11: 124303, 12: 124306, 13: 124291}),
         "bayHorse": (125614, {11: 125622}),
         "swiftHorse": (125620, {11: 125631, 12: 125615}),
         "stable": (124482, {11: 124483}),
-        "human": (119940, {1: "human", 2: 137367}),
+        "gnoll": (124173, {11: 124174}),
+        "murloc": (125024, {11: 125036}),
+        "bear": (123040, {11: 123045}),
+        "kobold": (124691, {11: 124693}),
+        "bandit": (124553, {11: 124557}),
         "deer": (123362, {11: 123363}),
         "boar": (123090, {11: 123093}),
         "rabbit": (125512, {11: 125516}),
@@ -1016,11 +1420,17 @@ def shared():
         "farmer": (124490, {11: 124491}),
         "captain": (124540, {11: 124542}),
         "trainer": (124547, {11: 124548}),
+        "mageCoach": (124448, {11: 124449}),
+        "ranger": (124544, {11: 124545}),
         "warden": (124472, {11: 124474}),
         "marshal": (124478, {11: 124479}),
         "hogger": (4665405, {11: 0}),
     }
     actors = {k: model(*v) for k, v in animals.items()}
+    actors["billy"] = model(124495, {11: 124499}, citizen=True)
+    actors["bernice"] = model(124452, {11: 124454}, citizen=True)
+    equip_player_items(actors["mageCoach"], 124448, "apprenticeStaff")
+    equip_player_items(actors["ranger"], 124544, "shortBow")
     frame = assemble(
         blp,
         (350, 440),
@@ -1044,7 +1454,17 @@ def shared():
         for i, fid in enumerate(parts):
             frame.paste(blp(fid), (256 * (i % 2), 256 * (i // 2)))
         save_image(frame, f"{name}.webp", lossless=True)
-    for tree, first in (("arms", 136981), ("fury", 136985), ("protection", 136989)):
+    for tree, first in (
+        ("arms", 136981),
+        ("fury", 136985),
+        ("protection", 136989),
+        ("sorcery", 136900),
+        ("flame", 136904),
+        ("frost", 136908),
+        ("beasts", 136888),
+        ("marks", 136892),
+        ("survival", 136896),
+    ):
         panel = Image.new("RGBA", (300, 331))
         for i, offset in enumerate((2, 3, 0, 1)):
             panel.paste(blp(first + offset), (256 * (i % 2), 256 * (i // 2)))
@@ -1052,32 +1472,53 @@ def shared():
     save_image(blp(130813).crop((3, 27, 29, 59)), "talent.webp", lossless=True)
     save_image(blp(530420).crop((0, 0, 300, 336)), "parchment.webp", lossless=True)
     save_image(blp(130828).crop((1, 1, 79, 22)), "quest-button.webp", lossless=True)
-    for fid in (132048, 132049, 365195, 136783, 136797, 386851, 386852):
+    for fid in (
+        132048,
+        132049,
+        365195,
+        136783,
+        136797,
+        386851,
+        386852,
+        133288,
+        133750,
+        133848,
+        133952,
+    ):
         save_image(blp(fid), f"ui{fid}.webp", lossless=True)
     equipment = inventory_assets(blp, texture, save_image)
-    human = dict(chunks(read(119940), False))["MD21"]
-    actors["human"]["gear"] = [
-        [
-            struct.unpack_from("<H", human, u(human, 244) + 40 * slot + 4)[0],
-            model(mid, {2: skin}, True),
-            scale,
-            slot,
-            item,
-        ]
-        for slot, mid, skin, scale, item in MOUNTS
-    ]
-    # Keep the grip from HandsClosed on finger joints across locomotion and combat.
-    hero = actors["human"]
-    fingers = set(table(human, 52, "h")[8:18].tolist())
-    for i, bone in enumerate(hero["bones"]):
-        if bone[0] in fingers:
-            fingers.add(i)
-    grip = [track for track in hero["clips"][15][1] if track[0] in fingers]
-    for clip in hero["clips"].values():
-        clip[1] = [track for track in clip[1] if track[0] not in fingers] + grip
+    equipment["raidSets"] = tier_sets.SETS
+    save_image(blp(136514), "ui136514.webp", lossless=True)
+    for key, (fid, _, _, _, hair, style) in AVATARS.items():
+        hero = actors[key] = model(fid, {1: key, 2: 137367, 6: hair})
+        hero.update(bodyKey=key, style=style, female=key.endswith("Female"))
+        dress_avatar(hero, fid)
     spells = {
         name: model(fid, spell=True)
         for name, fid in {
+            "emberBolt": 166128,
+            "iceBolt": 166214,
+            "arcaneBurst": 165578,
+            "arrowShot": 198642,
+            "arrowLeft": 198642,
+            "arrowRight": 198642,
+            "preFire": 166121,
+            "preIce": 166379,
+            "evocation": 166734,
+            "fireBlast": 166131,
+            "frostNova": 166210,
+            "explosion": 165576,
+            "arcanePower": 165589,
+            "pyroblast": 166674,
+            "iceBarrier": 166388,
+            "serpent": 166648,
+            "arcaneShot": 165592,
+            "callWolf": 165668,
+            "chimera": 165791,
+            "chimeraHit": 165790,
+            "explosive": 240890,
+            "explosiveHit": 240889,
+            "iceHit": 166389,
             "charge": 1109884,
             "impact": 1109883,
             "strike": 166986,
@@ -1096,9 +1537,59 @@ def shared():
         }.items()
     }
     for icon, fid in {
+        "mendPet": 132179,
         "bayHorse": 132261,
         "gryphon": 132239,
         "swiftHorse": 852890,
+        "mage": 626001,
+        "warrior": 626008,
+        "archer": 626000,
+        "fireball": 135808,
+        "missile": 135731,
+        "autoShot": 132208,
+        "fireBlast": 135807,
+        "frostNova": 135848,
+        "explosion": 136116,
+        "evocation": 136075,
+        "mind": 135932,
+        "clarity": 136170,
+        "resonance": 136096,
+        "meditation": 135738,
+        "arcanePower": 136048,
+        "kindling": 135812,
+        "ignite": 135818,
+        "scorch": 135810,
+        "molten": 135820,
+        "pyroblast": 135826,
+        "shards": 135855,
+        "permafrost": 135837,
+        "coldSnap": 135865,
+        "iceArmor": 135843,
+        "iceBarrier": 135850,
+        "serpent": 132272,
+        "multiShot": 132330,
+        "arcaneShot": 132218,
+        "callWolf": 132161,
+        "bond": 132203,
+        "endurance": 132165,
+        "frenzy": 132158,
+        "pack": 132164,
+        "wrath": 132166,
+        "lethal": 132169,
+        "hawk": 132222,
+        "barrage": 132205,
+        "quiver": 132204,
+        "chimera": 236176,
+        "venom": 132211,
+        "instinct": 132214,
+        "trap": 132159,
+        "survivor": 132160,
+        "explosive": 236178,
+        "frostbolt": 135846,
+        "arcane": 135735,
+        "aimed": 132157,
+        "quick": 132204,
+        "pin": 132213,
         "attack": 135274,
         "arrows": 136961,
         "talentRank": 136960,
@@ -1140,11 +1631,41 @@ def shared():
         "guardAlt": 552229,
         "townswoman": 552141,
         "townsman": 552210,
+        "billy": 552170,
         "baker": 552204,
         "stable": 552211,
         "whinny": 552091,
         "hoof1": 552087,
         "hoof2": 552071,
+        "greatsword": 567899,
+        "greataxe": 567661,
+        "maul": 567833,
+        "polearm": 567895,
+        "axe": 567621,
+        "mace": 567776,
+        "staff": 567788,
+        "parry1": 567843,
+        "parry2": 567849,
+        "bow": 567674,
+        "fireball": 568461,
+        "preFire": 568462,
+        "preIce": 568220,
+        "fireBlast": 569449,
+        "frostNova": 569378,
+        "explosion": 568678,
+        "evocation": 568713,
+        "arcanePower": 568844,
+        "pyroblast": 568461,
+        "iceBarrier": 569310,
+        "serpent": 568950,
+        "arcaneShot": 569631,
+        "callWolf": 569105,
+        "wrath": 569109,
+        "chimera": 568867,
+        "explosive": 568782,
+        "explosiveHit": 568651,
+        "frostbolt": 568421,
+        "arcane": 568471,
         "sword": 567880,
         "talentsOpen": 567412,
         "talentsClose": 567424,
@@ -1192,7 +1713,9 @@ def shared():
         build=build,
         tileVersion=tile_version,
         atlas=atlas_metadata(),
+        palettes={key: spec["swatches"] for key, spec in LOOKS.items()},
         tiles=list(catalog()),
+        music=MUSIC,
         actors=actors,
         textures=list(textures),
     )
@@ -1207,7 +1730,14 @@ def bundle(coords=None):
             if coords is None:
                 name = "world"
                 info = shared()
-            elif coords in ("stormwind", "westfall", "deadmines"):
+            elif isinstance(coords, str) and coords in LOOKS:
+                name = "avatar-" + coords
+                info = appearance_pack(coords)
+            elif coords in tier_sets.PACKS:
+                name = coords
+                info = tier_sets.outfit(name, model, texture)
+                info["textures"] = list(textures)
+            elif coords in ("stormwind", "westfall", "deadmines", "kobolds"):
                 name = coords
                 info = population(coords)
             else:
@@ -1217,7 +1747,7 @@ def bundle(coords=None):
                 info, separators=(",", ":"), allow_nan=False
             ).encode()
             images[name + ".bin"] = blob
-            return images, tuple(str(t) for t in textures if t != "human")
+            return images, tuple(str(t) for t in textures if t not in AVATARS)
         finally:
             # No back-references from the converter to an evicted pack.
             blob = bytearray()

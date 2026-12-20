@@ -203,7 +203,7 @@ const people = (airways) => [
 
 const identities = {
   guard: ['暴风城卫兵', 'guard', '欢迎来到暴风城。告诉我你要找谁，我在地图上给你标出来。'],
-  officer: ['暴风城军官', 'captain', '训练场就在前面。记得先向战士训练师报到。'],
+  officer: ['暴风城军官', 'captain', '训练场就在前面。记得先向职业训练师报到。'],
   noble: ['暴风城市民', 'townsman', '这会儿的贸易区总是挤满了人。沿着运河走，倒是能图个清静。'],
   citizen: [
     '暴风城市民',
@@ -229,6 +229,17 @@ function locate(job, dt) {
 
 export function createCity({ world, human, create, remove, engaged, portraits }) {
   const jobs = people(world.airways);
+  const coach = jobs.find((j) => j.service === 'trainer');
+  if (human.role === 'mage')
+    Object.assign(coach, {
+      kind: 'magister',
+      name: '伊莉莎',
+      role: '法师训练师',
+      model: 'mage',
+      voice: 'townswoman',
+    });
+  if (human.role === 'archer')
+    Object.assign(coach, { kind: 'bowmaster', name: '格兰特', role: '弓箭手训练师', model: 'ranger' });
   for (const [i, j] of jobs.entries()) {
     j.kind ??= 'street' + i;
     const [name, voice, text] = identities[j.model] ?? [];

@@ -1,9 +1,8 @@
-import { trees, nodes, total, spent, unlocked, special } from './talent-data.js';
+import { schoolFor, total, spent as count, unlocked } from './talent-data.js';
 import { ranked, skillCost } from './warrior.js';
 
 const $ = (id) => document.getElementById(id);
 const resetPrice = 10000;
-const lookup = new Map(nodes.map((n) => [n.id, n]));
 
 export function createTalents({
   equipment,
@@ -16,6 +15,9 @@ export function createTalents({
   nearTrainer,
   onReset,
 }) {
+  const { trees, nodes, special } = schoolFor(human.role),
+    lookup = new Map(nodes.map((n) => [n.id, n])),
+    spent = (plan, list = nodes) => count(plan, list);
   const { state, apply, paint, persist } = equipment,
     { bar, audio } = combat;
   const panel = $('talents'),
@@ -33,7 +35,7 @@ export function createTalents({
   function detail(n, warning = '') {
     focus = n;
     const rank = plan[n.id] || 0;
-    const skill = n.skill && ranked(n.id, 1);
+    const skill = n.skill && ranked(n.id, 1, plan, human.role);
     const status = !unlocked(plan, n)
       ? '需要 ' + n.requires.map((k) => lookup.get(k).name).join(' 或 ') + ' 投入 1 点'
       : rank === (n.max ?? 1)
@@ -87,7 +89,7 @@ export function createTalents({
     const rank = plan[n.id] || 0;
     if (amount > 0 && (!unlocked(plan, n) || !available() || rank >= (n.max ?? 1))) return detail(n);
     if (amount < 0 && rank <= (state.talents[n.id] || 0))
-      return detail(n, rank ? '请找战士训练师重置已应用的天赋' : '没有可撤回的点数');
+      return detail(n, rank ? '请找职业训练师重置已应用的天赋' : '没有可撤回的点数');
     const next = { ...plan, [n.id]: rank + amount };
     if (!next[n.id]) delete next[n.id];
     const blocked = nodes.find((other) => next[other.id] && !unlocked(next, other));

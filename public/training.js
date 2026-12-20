@@ -1,19 +1,38 @@
+import { classes, techniques } from './classes.js';
 import { actions, ranked, skillCost, hotkeys } from './warrior.js';
 import { sunder } from './might.js';
-import { special } from './talent-data.js';
+import { schoolFor } from './talent-data.js';
 import { createTalents } from './talents.js';
 
 const $ = (id) => document.getElementById(id);
-const lessons = [...actions.slice(5), ...actions.slice(1, 5)];
-const job = { kind: 'trainer', name: '战士训练师凯恩', x: -11, y: -3.5, heading: 2.8, h: 2.05 };
-
+const trainers = {
+  warrior: { name: '战士训练师里瑞亚', x: -3, y: 39, floor: 3.32, heading: 2.8 },
+  mage: {
+    name: '法师训练师艾琳',
+    model: 'mageCoach',
+    voice: 'merchant',
+    x: -4,
+    y: -23,
+    floor: 1.97,
+    heading: 2.7,
+  },
+  archer: { name: '弓箭手训练师罗文', model: 'ranger', x: -31, y: 2, heading: 0 },
+};
 export function createTraining({ combat, human, world, equipment, notice, cancel }) {
+  const role = human.role,
+    title = classes[role].title,
+    job = { kind: 'trainer', h: 2.05, ...trainers[role] };
+  const list = techniques[role],
+    { special } = schoolFor(role);
+  const lessons = list
+    ? [...list.slice(4), ...list.slice(1, 4)]
+    : [...actions.slice(5), ...actions.slice(1, 5)];
   const { bar, audio } = combat,
     { state, coins, persist, paint } = equipment;
   const school = $('training'),
     book = $('spellbook');
   let trainer = null,
-    chosen = 'rend',
+    chosen = lessons[0].id,
     page = 'attack';
   const nearTrainer = () =>
     trainer &&
@@ -30,21 +49,23 @@ export function createTraining({ combat, human, world, equipment, notice, cancel
     closeBook,
     nearTrainer,
     onReset() {
+      combat.resetTalentEffects();
       page = 'attack';
       trainer.play(66, true);
       trainer.gesture = trainer.duration(66);
-      list();
+      listLessons();
     },
   });
   bar.init(equipment, () => {
     if (!book.hidden) readBook();
   });
   function next(id) {
-    return ranked(id, state.ranks[id] + 1, state.talents);
+    return ranked(id, state.ranks[id] + 1, state.talents, role);
   }
   function reason(skill) {
     if (!skill) return '已满阶';
-    if (skill.rank > state.level) return '需要角色达到 ' + skill.rank + ' 级';
+    const level = skill.level ?? skill.rank;
+    if (level > state.level) return '需要角色达到 ' + level + ' 级';
     if (skill.price > state.money) return '钱币不足';
     return '';
   }
@@ -54,7 +75,7 @@ export function createTraining({ combat, human, world, equipment, notice, cancel
     el.setAttribute('aria-pressed', String(active));
     el.innerHTML =
       '<img draggable="false" src="/data/' +
-      a.id +
+      (a.icon ?? a.id) +
       '.webp" alt=""><span><strong>' +
       a.label +
       '</strong><small>' +
@@ -76,9 +97,11 @@ export function createTraining({ combat, human, world, equipment, notice, cancel
       '</p>' +
       extra;
   }
-  function list() {
+  function listLessons() {
     $('trainingIntro').innerHTML =
-      '<b>战士技能</b><span>角色等级 ' +
+      '<b>' +
+      title +
+      '技能</b><span>角色等级 ' +
       state.level +
       '　·　' +
       lessons.filter((a) => !reason(next(a.id))).length +
@@ -93,7 +116,7 @@ export function createTraining({ combat, human, world, equipment, notice, cancel
         : '已满阶';
       const el = tile($('lessons'), a, sub, chosen === a.id, () => {
         chosen = a.id;
-        list();
+        listLessons();
       });
       el.classList.toggle('ready', !locked);
       el.classList.toggle('capped', !skill);
@@ -112,14 +135,14 @@ export function createTraining({ combat, human, world, equipment, notice, cancel
   $('train').onclick = () => {
     if (!nearTrainer() || !$('resetPrompt').hidden) return;
     const skill = next(chosen);
-    if (reason(skill)) return list();
+    if (reason(skill)) return listLessons();
     state.money -= skill.price;
     state.ranks[chosen] = skill.rank;
     bar.sync(skill.rank === 1 ? [chosen] : []);
     const slot = state.bar.indexOf(chosen);
     paint();
     persist();
-    list();
+    listLessons();
     page = chosen;
     trainer.play(66, true);
     trainer.gesture = trainer.duration(66);
@@ -131,7 +154,7 @@ export function createTraining({ combat, human, world, equipment, notice, cancel
         '（' +
         skill.rank +
         ' 阶）' +
-        (skill.rank === 1 ? '　动作栏 ' + hotkeys[slot] : ''),
+        (skill.rank === 1 ? (slot === -1 ? '　按 P 拖到动作栏' : '　动作栏 ' + hotkeys[slot]) : ''),
     );
   };
   function open(npc) {
@@ -139,8 +162,9 @@ export function createTraining({ combat, human, world, equipment, notice, cancel
     $('trainerPortrait').getContext('2d').drawImage(npc.photo, 0, 0);
     school.querySelector('header').textContent = npc.name;
     school.hidden = false;
-    chosen = lessons.find((a) => !reason(next(a.id)))?.id ?? lessons.find((a) => next(a.id))?.id ?? 'rend';
-    list();
+    chosen =
+      lessons.find((a) => !reason(next(a.id)))?.id ?? lessons.find((a) => next(a.id))?.id ?? lessons[0].id;
+    listLessons();
   }
   function hide() {
     trainer = null;
@@ -148,12 +172,18 @@ export function createTraining({ combat, human, world, equipment, notice, cancel
     school.hidden = true;
   }
   function readBook() {
-    const spells = [...actions, ...special.filter((a) => bar.known.has(a.id))];
+    const spells = [...(list ?? actions), ...special.filter((a) => bar.known.has(a.id))];
     if (bar.known.has(sunder.id)) spells.push(sunder);
     $('pages').classList.toggle('compact', spells.length > 10);
     $('pages').classList.toggle('fullBook', spells.length > 12);
     $('bookIntro').innerHTML =
-      '<b>武器与防御</b><span>已掌握 ' + bar.known.size + ' / ' + spells.length + '　·　拖到动作栏</span>';
+      '<b>' +
+      (techniques[human.role] ? classes[human.role].style : '武器与防御') +
+      '</b><span>已掌握 ' +
+      bar.known.size +
+      ' / ' +
+      spells.length +
+      '　·　拖到动作栏</span>';
     $('pages').replaceChildren();
     for (const a of spells) {
       const learned = bar.known.get(a.id),
@@ -173,7 +203,15 @@ export function createTraining({ combat, human, world, equipment, notice, cancel
     describe(
       $('skillInfo'),
       skill || next(page),
-      skill ? '' : '<em>向战士训练师学习　·　' + next(page).price / 100 + ' 银</em>',
+      skill
+        ? ''
+        : '<em>向' +
+            title +
+            '训练师学习　·　' +
+            (next(page).level ?? 1) +
+            ' 级　·　' +
+            next(page).price / 100 +
+            ' 银</em>',
     );
   }
   function closeBook() {
@@ -195,6 +233,19 @@ export function createTraining({ combat, human, world, equipment, notice, cancel
     audio.play('bookOpen');
     readBook();
   }
+  book.querySelector('header').textContent = '技能书 · ' + classes[human.role].title;
+  $('training').setAttribute('aria-label', title + '训练');
+  $('findTrainer').firstChild.nodeValue = title + '训练师 ';
+  $('findTrainer').title = '前往' + title + '训练师';
+  $('resetPrompt').querySelector('h3').textContent = '重置' + title + '天赋';
+  $('talentTitle').textContent = title + '天赋';
+  for (const id of ['talents', 'toggleTalents']) $(id).setAttribute('aria-label', title + '天赋');
+  $('toggleTalents').title = title + '天赋 (N)';
+  if (list) {
+    const icon = 'url(/data/' + role + '.webp)';
+    $('talents').querySelector('.classIcon').style.backgroundImage = icon;
+    $('findTrainer').style.setProperty('--coach', icon);
+  }
   $('toggleBook').onclick = $('viewBook').onclick = toggleBook;
   function closeWindows() {
     return talents.close() || closeBook();
@@ -210,7 +261,7 @@ export function createTraining({ combat, human, world, equipment, notice, cancel
   book.querySelector('.dismiss').onclick = closeBook;
   school.querySelector('.dismiss').onclick = cancel;
   function levelChanged(previous) {
-    if (previous < sunder.level && state.level >= sunder.level) {
+    if (!list && previous < sunder.level && state.level >= sunder.level) {
       bar.sync();
       if (!book.hidden) readBook();
     }

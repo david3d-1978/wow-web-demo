@@ -51,7 +51,9 @@ try {
         return (
           !world.stream.loading &&
           world.stream.active.size === count &&
-          !!world.stream.at(p.x, p.y) &&
+          // After Home, four tiles can briefly include two old city tiles.
+          // Wait for the full 220-yard loading radius before measuring.
+          world.stream.ready(p, 220) &&
           quests.city.loaded === inCity
         );
       },

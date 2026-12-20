@@ -162,6 +162,11 @@
   color: white;
   font: bold 15px Georgia;
 }
+#stats:has(> :nth-child(8)) {
+  gap: 3px 15px;
+  padding: 6px 12px;
+  margin: 6px 0;
+}
 #sheet footer {
   text-align: center;
   font-size: 12px;
@@ -375,6 +380,15 @@
   width: 42px;
   border: 1px solid #d5b564;
   border-radius: 5px;
+}
+#lootToast .questLoot {
+  margin-top: 4px;
+  color: #ffdf82;
+}
+#lootToast .questLoot img {
+  width: 21px;
+  margin-right: 6px;
+  vertical-align: middle;
 }
 .money {
   margin-top: 4px;

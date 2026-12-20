@@ -1,4 +1,9 @@
 import * as T from '/three/three.module.js';
+import { classes, raceName } from './classes.js';
+import { rewardFor, sets, statLabels } from './class-gear.js';
+import { townPath } from './elwynn.js';
+import { commissions, family, chain, matches } from './kobold-quests.js';
+import { caveTargets } from './kobolds.js';
 import { mapPoint } from './world.js';
 import { sunder } from './might.js';
 import { vendors } from './trade.js';
@@ -29,9 +34,9 @@ const jobs = [
   },
   {
     kind: 'captain',
-    name: '卫队长布兰特',
+    name: '治安官杜汉',
     x: -5,
-    y: -10,
+    y: 14,
     heading: 2.6,
     h: 2.12,
     title: '石板路上的狼影',
@@ -48,16 +53,16 @@ const jobs = [
   {
     kind: 'merchant',
     name: '商人莉娅',
-    x: -18,
-    y: -10,
+    x: -35,
+    y: 10,
     heading: 2.2,
     h: 1.92,
     title: '一封迟到的口信',
     story:
-      '运货的马车在林子里掉了个轮子，今晚才能赶到。请替我告诉卫队长布兰特，让他给车队留一盏灯。办妥后记得回来找我。',
+      '运货的马车在林子里掉了个轮子，今晚才能赶到。请替我告诉治安官杜汉，让他给车队留一盏灯。办妥后记得回来找我。',
     thanks: '卫队已经点亮了路灯。天黑以后林子里冷得很，披上这件斗篷吧。',
     target: 'captain',
-    objective: '向卫队长布兰特传话',
+    objective: '向治安官杜汉传话',
     total: 1,
     xp: 60,
     gold: 1,
@@ -66,14 +71,14 @@ const jobs = [
   {
     kind: 'warden',
     name: '守剑人薇拉',
-    x: -20,
-    y: -6.3,
+    x: -15,
+    y: -16,
     heading: 2.25,
     h: 1.97,
     level: 5,
     title: '霜痕之下',
     story:
-      '昨夜，运剑的马车在林间翻了。循着冰蓝色的爪印，我找到了那把剑。可狼群还在追赶车夫。替我守住这条路，战士。',
+      '昨夜，运剑的马车在林间翻了。循着冰蓝色的爪印，我找到了那把剑。可狼群还在追赶车夫。替我守住这条路，勇士。',
     thanks:
       '车夫已经平安回到旅店。剑鞘上的冰化了，符文却还亮着。带走霜之哀伤吧，别让它替你决定该向谁拔剑。',
     target: 'wolf',
@@ -93,8 +98,8 @@ const jobs = [
     level: 6,
     title: '悬赏：霍格',
     story:
-      '河爪豺狼人的首领霍格截断了镇北的石板路。它举爪蓄力时，记得举盾！带回胜利的消息，我将授予你一整套力量战甲。',
-    thanks: '北路畅通了！这是卫队珍藏的力量套装。八件战甲都归你了，战士。',
+      '河爪豺狼人的首领霍格出没在西泉要塞南侧的营地。它举爪蓄力时，记得举盾！带回胜利的消息，我将授予你一整套力量战甲。',
+    thanks: '北路畅通了！这是卫队珍藏的力量套装。八件战甲都归你了，勇士。',
     target: 'hogger',
     objective: '击败河爪首领霍格',
     total: 1,
@@ -166,7 +171,7 @@ const distance = (a, b) => a.mesh.position.distanceTo(b.mesh.position);
 
 export function createQuests({
   mounts,
-  spawnHogger,
+  elwynn,
   createMob,
   removeMob,
   guide,
@@ -188,6 +193,9 @@ export function createQuests({
   stopMoving,
 }) {
   const { state, apply, persist, reward } = equipment;
+  const setName = sets[human.role].title,
+    pieces = world.equipment.sets[human.role];
+  const rewardId = (job) => rewardFor(human.role, job.item, world.equipment.items);
   const { journal } = state,
     audio = combat.audio,
     dialog = $('quest');
@@ -284,7 +292,7 @@ export function createQuests({
     });
     npc.photo = portrait(npc, job);
     scene.add(npc.mesh);
-    npc.mesh.position.set(job.x, job.y, world.height(job.x, job.y));
+    npc.mesh.position.set(job.x, job.y, job.floor ?? world.height(job.x, job.y));
     npc.mesh.rotation.z = job.heading;
     feet(npc, 1.35);
     npc.shadow.position.copy(npc.mesh.position);
@@ -322,12 +330,14 @@ export function createQuests({
       return npc;
     }
     if (job === training.job) {
+      // The city map needs a portrait before the city population pack loads.
+      portraits.set('trainer', npc.photo);
       npc.label.classList.add('coach');
       $('findTrainer').onclick = () => visit(npc);
     } else if (job.stock) {
       npc.label.classList.add('seller');
       const button = document.createElement('button');
-      button.textContent = job.name.slice(0, -2);
+      button.textContent = job.name.startsWith('旅店') ? '旅店老板' : job.name.slice(0, 3);
       button.title = '前往' + job.name;
       button.dataset.shop = job.kind;
       button.onclick = () => visit(npc);
@@ -343,7 +353,9 @@ export function createQuests({
     if (job.title) npc.status = phase(job);
     return npc;
   }
-  for (const job of [...jobs, ...vendors, training.job]) create(job, world.actor(job.kind));
+  for (const job of [...jobs, ...commissions, ...vendors, training.job])
+    create(job, world.actor(job.model ?? job.kind));
+  const contacts = family.map((job) => create(job, world.actor(job.model)));
   const [gx, gy] = world.airways[582].position;
   const bartlett = create(
     { kind: 'bartlett', name: '巴特莱特', flight: 582, x: gx, y: gy, h: 2.05, heading: -2.7 },
@@ -369,7 +381,7 @@ export function createQuests({
   const city = createCity(options);
   const west = createWestfall({ ...options, createMob, removeMob, audio, phase });
   const westQuests = west.directory.filter((n) => n.job.title);
-  const allJobs = [...jobs, ...westQuests.map((n) => n.job)];
+  const allJobs = [...jobs, ...commissions, ...chain, ...westQuests.map((n) => n.job)];
   let showingWest = false;
   function inWest() {
     if (world.stream.instance) return true;
@@ -387,8 +399,15 @@ export function createQuests({
     if (nearby && distance(nearby, human) < 25) return talk(nearby);
     directions(entry.kind, area === west ? 52 : 84);
   }
+  // Before class rewards every completed bounty paid out Might. Leave those items intact.
+  function replacement(job) {
+    const entry = journal[job.kind];
+    return job.set && human.role !== 'warrior' && entry?.done && !entry.setId;
+  }
   function phase(job) {
+    if (job.requires && !journal[job.requires]?.done) return 'locked';
     if (state.level < (job.level ?? 1)) return 'locked';
+    if (replacement(job)) return 'turnin';
     const entry = journal[job.kind];
     return !entry ? 'offer' : entry.done ? 'finished' : entry.count >= job.total ? 'turnin' : 'progress';
   }
@@ -423,12 +442,12 @@ export function createQuests({
         state.level +
         ' 级！</strong><small>生命值 +12　攻击力 +2　护甲 +3' +
         (gained ? '　天赋点 +' + gained + ' (N)' : '') +
-        (previous < sunder.level && state.level >= sunder.level
+        (human.role === 'warrior' && previous < sunder.level && state.level >= sunder.level
           ? '</small><small>新技能「破甲攻击」　按 G 施放'
           : '') +
         allJobs
-          .filter((j) => j.level > previous && j.level <= state.level)
-          .map((j) => '</small><small>新任务「' + j.title + '」　寻找' + j.name)
+          .filter((j) => !j.requires && j.level > previous && j.level <= state.level)
+          .map((j) => '</small><small>新任务「' + j.title + '」　寻找' + (j.name ?? family[j.from].name))
           .join('') +
         '</small>';
       clearTimeout(levelTimer);
@@ -447,11 +466,19 @@ export function createQuests({
     bar.setAttribute('aria-valuenow', xp);
     bar.title = '距离 ' + (level + 1) + ' 级还需 ' + (cap - xp) + ' 经验';
     $('level').textContent = level;
-    $('sheetLevel').textContent = '等级 ' + level + '　人类战士';
+    $('sheetLevel').textContent =
+      '等级 ' + level + '　' + raceName(human.profile.data.appearance) + classes[human.role].title;
     const list = $('questList');
     list.replaceChildren();
+    const stage = chain.find((j) => !journal[j.kind]?.done);
+    for (const [i, n] of contacts.entries()) {
+      const assigned = stage && i === (phase(stage) === 'turnin' ? stage.to : stage.from);
+      n.job = assigned ? { ...family[i], ...stage } : family[i];
+      n.status = assigned ? phase(stage) : state.level < 5 ? 'locked' : 'resident';
+    }
     $('findTrainer').hidden = showingWest;
     for (const npc of [...npcs.filter((n) => !n.job.city), ...westQuests]) {
+      if (npc.job.farm && !npc.job.title) continue;
       if (npc.job.flight) continue;
       if (npc.job.stock || npc.job === training.job) {
         npc.status = npc.job === training.job ? 'trainer' : 'vendor';
@@ -468,7 +495,7 @@ export function createQuests({
         if (s === 'locked') live.label.hidden = true;
       }
       if (s === 'locked' || s === 'finished') continue;
-      if (j.target === 'hogger' && s === 'progress') spawnHogger();
+
       if (!!j.west !== showingWest) continue;
       const row = document.createElement('button');
       row.className = 'job ' + s;
@@ -484,7 +511,7 @@ export function createQuests({
               : s === 'progress' && j.mount
                 ? '按 J 骑马 · 沿大路向东'
                 : s === 'progress' && j.set
-                  ? '镇北 · 点击锁定霍格'
+                  ? '西泉要塞南侧 · 点击追踪'
                   : s === 'progress'
                     ? j.objective + '　' + entry.count + ' / ' + j.total
                     : (s === 'offer' ? '接取 · ' : '交付 · ') + j.name;
@@ -500,6 +527,8 @@ export function createQuests({
       if (j.mount && s === 'progress')
         row.title = j.target === 'airway' ? '寻找狮鹫管理员' : '打开坐骑藏品';
       row.onclick = () => {
+        if ((j.farm || j.collect) && s !== 'progress' && distance(npc, human) > 32)
+          return guide({ label: npc.name, position: npc.mesh.position });
         if (j.west && s !== 'progress') {
           const real = west.live.get(j);
           if (real && distance(real, human) < 30) talk(real);
@@ -515,14 +544,25 @@ export function createQuests({
         }
         if (s === 'progress' && j.target !== 'captain') {
           const target = animals
-            .filter((a) => a.kind === j.target && !a.dead && !a.rising)
+            .filter(
+              (a) => matches(j, a) && !a.dead && !a.rising && (!j.collect || combat.lineClear(human, a)),
+            )
             .sort((a, b) => distance(a, human) - distance(b, human))[0];
-          if (j.west && (!target || distance(target, human) > 32)) {
+          if (
+            (j.west || elwynn.targets(j.target).length) &&
+            (!target || distance(target, human) > (j.west ? 32 : 45))
+          ) {
             const point = targets(j).sort(
               (a, b) =>
                 a.position.distanceTo(human.mesh.position) - b.position.distanceTo(human.mesh.position),
             )[0];
-            if (point) return guide({ label: point.name, position: point.position, parent: j.kind });
+            if (point)
+              return guide({
+                label: point.name,
+                position: point.position,
+                parent: j.kind,
+                route: point.route,
+              });
           }
           if (target) {
             cancel();
@@ -531,7 +571,7 @@ export function createQuests({
           } else hudNotice('附近的目标正在复活');
         } else talk(s === 'progress' ? npcs.find((n) => n.kind === 'captain') : npc);
       };
-      if (j.set || j.mount) list.prepend(row);
+      if (j.set || j.mount || ((j.collect || j.farm) && s !== 'offer')) list.prepend(row);
       else list.append(row);
     }
     if (!list.children.length)
@@ -542,14 +582,39 @@ export function createQuests({
             ? '10 级可找丹努文队长'
             : '哨兵岭的委托已全部完成'
         : '闪金镇的委托已全部完成';
-    for (const a of animals)
-      a.objective = allJobs.some((j) => j.target === a.kind && phase(j) === 'progress');
+    for (const a of animals) a.objective = objective(a.kind, a);
+  }
+  function objective(kind, a = { kind }) {
+    return allJobs.some((j) => matches(j, a) && phase(j) === 'progress');
+  }
+  function loot(a) {
+    const claims = allJobs.filter((j) => j.collect && matches(j, a) && phase(j) === 'progress');
+    if (!claims.length) return;
+    return {
+      names: claims.map((j) => j.collect),
+      take() {
+        const result = [];
+        for (const j of claims) {
+          if (phase(j) !== 'progress') continue;
+          const count = ++journal[j.kind].count;
+          result.push({ name: j.collect, icon: j.icon, count, total: j.total });
+        }
+        if (result.length) {
+          audio.play('objective');
+          refresh();
+          persist();
+        }
+        return result;
+      },
+    };
   }
   function kill(a) {
-    const xp = xpByKind[a.kind] || 0;
+    const xp = a.mineSite?.elite
+      ? 60
+      : (xpByKind[a.kind] ?? (a.forest ? 8 + a.level * 3 : null) ?? (a.dungeon ? (a.boss ? 60 : 14) : 0));
     let text = a.name + '　+' + xp + ' 经验';
     for (const job of allJobs) {
-      if (job.target !== a.kind || phase(job) !== 'progress') continue;
+      if (job.collect || job.target !== a.kind || phase(job) !== 'progress') continue;
       const count = ++journal[job.kind].count;
       text += '　' + job.objective + ' ' + count + '/' + job.total;
       audio.play('objective');
@@ -577,6 +642,8 @@ export function createQuests({
   }
   function show(npc) {
     current = npc;
+    dialog.classList.toggle('mining', !!(npc.job.farm || npc.job.collect));
+    dialog.querySelector('article').scrollTop = 0;
     destination = null;
     training.closeWindows();
     if (npc.job.flight) {
@@ -591,8 +658,9 @@ export function createQuests({
       dialog.hidden = false;
       dialog.classList.add('gossip');
       $('npcPortrait').getContext('2d').drawImage(npc.photo, 0, 0);
-      $('npcTitle').textContent = npc.name;
-      $('questTitle').textContent = npc.job.model === 'guard' ? '为联盟效力' : '暴风城见闻';
+      $('npcTitle').textContent = npc.job.shortName ?? npc.name;
+      $('questTitle').textContent =
+        npc.job.farm ?? (npc.job.model === 'guard' ? '为联盟效力' : '暴风城见闻');
       $('questText').textContent = npc.job.text;
       $('questAction').hidden = true;
       $('questLater').textContent = '再见';
@@ -625,14 +693,16 @@ export function createQuests({
       s = phase(j),
       entry = journal[j.kind],
       mount = j.mount && horses.find((h) => h.id === j.mount),
-      item = j.mount
-        ? { title: mount.label, quality: 4 }
-        : j.set
-          ? { title: '力量套装 · 战士 T1', quality: 4 }
-          : world.equipment.items[j.item];
+      item = j.token
+        ? { title: j.token, quality: 1, icon: j.icon }
+        : j.mount
+          ? { title: mount.label, quality: 4 }
+          : j.set
+            ? { title: setName + ' · ' + classes[human.role].title + ' T1', quality: 4 }
+            : world.equipment.items[rewardId(j)];
     hudNotice('');
     audio.play(j.voice ?? j.kind);
-    gesture(npc, 60);
+    if (npc.duration(60)) gesture(npc, 60);
     let intro = '';
     if (j.kind === 'captain' && phase(jobs[2]) === 'progress') {
       journal.merchant.count = 1;
@@ -646,24 +716,40 @@ export function createQuests({
     $('controls').hidden = true;
     dialog.hidden = false;
     $('npcPortrait').getContext('2d').drawImage(npc.photo, 0, 0);
-    $('npcTitle').textContent = npc.name;
+    $('npcTitle').textContent = j.shortName ?? npc.name;
     $('questTitle').textContent = j.title;
-    $('questText').textContent = intro + (s === 'turnin' || s === 'finished' ? j.thanks : j.story);
+    const done = s === 'turnin' || s === 'finished';
+    let story = done ? j.thanks : j.story;
+    if (human.role !== 'warrior') {
+      if (j.set)
+        story = done
+          ? '北路畅通了！这套' + setName + '的八件装备都归你了。'
+          : '霍格在西泉要塞南侧徘徊。别让它逼近，趁它蓄力时拉开距离。带回胜利的消息，我将授予你整套' +
+            setName +
+            '。';
+      else if (done && j.item !== rewardId(j))
+        story = '你完成了委托。收下这件「' + item.title + '」，愿它助你在下一场战斗中凯旋。';
+    }
+    const reissue = replacement(j);
+    $('questText').textContent = reissue
+      ? '你已击败霍格，可以补领本职业套装。原有装备保留，经验和金币已发放。'
+      : intro + story;
     $('questGoal').textContent =
       s === 'finished'
         ? '已完成'
         : s === 'turnin'
           ? '目标已达成，可以领取奖励。'
           : j.objective + '　' + (entry?.count || 0) + ' / ' + j.total;
-    const stats = j.mount
-      ? speedText(mount)
-      : [
-          item.attack ? '攻击力 +' + item.attack : '',
-          item.armor ? '护甲 +' + item.armor : '',
-          item.hp ? '生命 +' + item.hp : '',
-        ]
-          .filter(Boolean)
-          .join('　');
+    if (j.farm && !done && !j.delivery)
+      $('questGoal').textContent += '\n交给' + (family[j.to].shortName ?? family[j.to].name);
+    const stats = j.token
+      ? '后续任务　' + chain.find((next) => next.requires === j.kind).title
+      : j.mount
+        ? speedText(mount)
+        : statLabels
+            .filter(([key]) => item[key])
+            .map(([key, title]) => title + ' +' + item[key])
+            .join('　');
     const rewardItem = j.mount
       ? '<div class="rewardItem"><img src="/data/' +
         j.mount +
@@ -673,8 +759,10 @@ export function createQuests({
         stats +
         '</small></div></div>'
       : j.set
-        ? '<div class="mightReward"><strong>力量套装 · 战士 T1（8 件）</strong><div>' +
-          world.equipment.might
+        ? '<div class="mightReward"><strong>' +
+          item.title +
+          '（8 件）</strong><div>' +
+          pieces
             .map((id) => {
               const piece = world.equipment.items[id];
               return (
@@ -703,15 +791,17 @@ export function createQuests({
       (s === 'finished' ? '已领取奖励' : '任务奖励') +
       '</h3>' +
       rewardItem +
-      '<div class="payment">' +
-      j.xp +
-      ' 经验　' +
-      j.gold +
-      ' <i class="coin"></i></div>';
+      (reissue
+        ? ''
+        : '<div class="payment">' +
+          j.xp +
+          ' 经验' +
+          (j.gold ? '　' + j.gold + ' <i class="coin"></i>' : '') +
+          '</div>');
     $('questReward').classList.toggle('epic', item.quality === 4);
     const action = $('questAction');
     action.hidden = s === 'finished' || s === 'progress';
-    action.textContent = s === 'turnin' ? '完成任务' : '接受任务';
+    action.textContent = reissue ? '补领套装' : s === 'turnin' ? '完成任务' : '接受任务';
     $('questLater').textContent = s === 'offer' ? '暂不接受' : '再见';
   }
   function talk(npc) {
@@ -731,8 +821,10 @@ export function createQuests({
     select(null);
     combat.stop();
     destination = npc;
+    path = townPath(world, human.mesh.position, npc.mesh.position);
     blocked = 0;
   }
+  let path = [];
   function steer(dt, manual, grounded) {
     if (current && (manual || !grounded || distance(current, human) > 5)) cancel();
     if (current) {
@@ -747,9 +839,11 @@ export function createQuests({
     }
     const q = destination.mesh.position,
       p = human.mesh.position;
-    const yaw = Math.atan2(q.y - p.y, q.x - p.x),
-      before = p.distanceTo(q);
-    if (before <= 3.2) {
+    while (path.length && Math.hypot(path[0].x - p.x, path[0].y - p.y) < 0.04) path.shift();
+    const waypoint = path[0] ?? q;
+    const yaw = Math.atan2(waypoint.y - p.y, waypoint.x - p.x),
+      before = Math.hypot(waypoint.x - p.x, waypoint.y - p.y);
+    if (!path.length && before <= 3.2) {
       const line = q.clone().sub(p);
       if (world.hit(p.clone().setZ(p.z + 1.25), line.normalize(), before)) {
         cancel();
@@ -759,17 +853,11 @@ export function createQuests({
       show(destination);
       return { yaw, running: false, talking: true };
     }
+    const step = Math.min(before, 6.94 * mounts.speed * dt);
     for (const angle of [yaw, yaw + 0.63, yaw - 0.63]) {
-      if (
-        world.move(
-          p,
-          Math.cos(angle) * 6.94 * mounts.speed * dt,
-          Math.sin(angle) * 6.94 * mounts.speed * dt,
-        )
-      )
-        break;
+      if (world.move(p, Math.cos(angle) * step, Math.sin(angle) * step)) break;
     }
-    blocked = p.distanceTo(q) >= before - dt ? blocked + dt : 0;
+    blocked = Math.hypot(waypoint.x - p.x, waypoint.y - p.y) >= before - dt ? blocked + dt : 0;
     if (blocked > 0.8) {
       cancel();
       hudNotice('前方有障碍，请靠近后再对话');
@@ -783,35 +871,41 @@ export function createQuests({
       j = npc.job,
       s = phase(j);
     if (s === 'offer') {
-      journal[j.kind] = { count: 0, done: false };
+      journal[j.kind] = { count: j.delivery ? j.total : 0, done: false };
       audio.play('accept');
       gesture(npc, 67);
       message('已接受任务　' + j.title);
       refresh();
       persist();
     } else if (s === 'turnin') {
-      if (!reward(j.mount ? [] : j.set ? world.equipment.might : j.item, j.gold)) {
-        hudNotice(j.set ? '领取整套力量战甲需要 8 个空格，任务进度已保留' : '背包已满，请腾出一格再领取');
+      const reissue = replacement(j);
+      if (!reward(j.mount || j.token ? [] : j.set ? pieces : rewardId(j), reissue ? 0 : j.gold)) {
+        hudNotice(
+          j.set ? '领取整套' + setName + '需要 8 个空格，任务进度已保留' : '背包已满，请腾出一格再领取',
+        );
         return;
       }
       hudNotice('');
       journal[j.kind].done = true;
+      if (j.set) journal[j.kind].setId = sets[human.role].id;
       if (j.mount) combat.bar.sync();
       gesture(npc, 66);
       audio.play('complete');
-      gain(j.xp);
+      gain(reissue ? 0 : j.xp);
       message(
-        '获得 ' +
-          (j.mount
-            ? horses.find((h) => h.id === j.mount).label + '，按 J 查看坐骑藏品'
-            : j.set
-              ? '力量套装 8 件，按 C 一键穿戴'
-              : world.equipment.items[j.item].title) +
-          '　+' +
-          j.gold +
-          ' 金　+' +
-          j.xp +
-          ' 经验',
+        reissue
+          ? '已补领' + setName + '，按 C 一键穿戴'
+          : '获得 ' +
+              (j.token ??
+                (j.mount
+                  ? horses.find((h) => h.id === j.mount).label + '，按 J 查看坐骑藏品'
+                  : j.set
+                    ? setName + ' 8 件，按 C 一键穿戴'
+                    : world.equipment.items[rewardId(j)].title)) +
+              (j.gold ? '　+' + j.gold + ' 金' : '') +
+              '　+' +
+              j.xp +
+              ' 经验',
       );
     }
     cancel();
@@ -841,6 +935,11 @@ export function createQuests({
       }
       const q = npc.mesh.position,
         p = human.mesh.position;
+      if (npc.job.farm && world.stream.at(q.x, q.y)) {
+        q.z = world.height(q.x, q.y);
+        npc.shadow.position.copy(q);
+        npc.shadow.position.z += 0.04;
+      }
       const d = p.distanceTo(q);
       if (npc.job.city) {
         if (!npc.mesh.visible) continue;
@@ -1011,6 +1110,7 @@ export function createQuests({
   // Unlike ordinary kill objectives, the letter and the riding trial target
   // a specific NPC and a point on the road. Use the same positions as gameplay.
   function targets(job) {
+    if (job.collect && job.target === 'kobold') return caveTargets(job, world, human);
     if (job.west) return west.targets(job);
     if (job.target === 'airway') return [{ name: bartlett.name, position: bartlett.mesh.position }];
     if (job.target === 'trail') return [{ name: '东路试骑点', position: trail }];
@@ -1018,9 +1118,27 @@ export function createQuests({
       const recipient = npcs.find((n) => n.kind === 'captain');
       return [{ name: recipient.name, position: recipient.mesh.position }];
     }
+    const sites = elwynn.targets(job.target);
+    if (sites.length) return sites;
     return animals
       .filter((a) => a.kind === job.target && !a.dead && !a.rising)
       .map((a) => ({ id: a.mesh.id, name: a.name, position: a.mesh.position }));
   }
-  return { npcs, city, west, talk, cancel, kill, steer, update, pick, minimap, targets, gain, arrived };
+  return {
+    npcs,
+    city,
+    west,
+    talk,
+    cancel,
+    kill,
+    loot,
+    steer,
+    update,
+    pick,
+    minimap,
+    targets,
+    objective,
+    gain,
+    arrived,
+  };
 }

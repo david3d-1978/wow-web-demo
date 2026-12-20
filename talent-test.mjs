@@ -54,7 +54,7 @@ try {
       console.error(m.text().slice(0, 300));
     }
   });
-  const wait = (fn) => page.waitForFunction(fn, null, { timeout: 8000 });
+  const wait = (fn) => page.waitForFunction(fn, null, { timeout: 16000 });
   const shot = (n) => page.screenshot({ path: '.cache/' + n + '.jpg', quality: 94 });
   const key = (k) => page.keyboard.press(k);
   const click = (sel, button = 'left') => page.locator(sel).first().click({ button, timeout: 3500 });

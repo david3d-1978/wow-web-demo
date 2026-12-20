@@ -134,7 +134,12 @@ try {
       a.hp = a.maxHp = 250;
       demo.combat.attack(a);
     });
-    await wait(() => demo.human.animation === 17);
+    await wait(() => demo.human.animation === 18);
+    assert(
+      await page.evaluate(
+        () => demo.human.gear.off === null && demo.equipment.state.bag.some((s) => s?.id === 'shield'),
+      ),
+    );
     await page.waitForTimeout(300);
     const second = await check();
     assert.notDeepEqual(first[5], second[5]);

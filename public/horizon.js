@@ -1,5 +1,7 @@
 import * as T from '/three/three.module.js';
 import { address, north, west, span, request } from './stream.js';
+import { darkness } from './materials.js';
+const moonlight = new T.Color(0x65799f);
 
 // WDL layout: outer 17x17 corners and an extra sample in each cell.
 // The short skirt hides cracks where a coarse edge meets full-resolution ADT.
@@ -86,8 +88,6 @@ export function horizon(scene, stream, available) {
     if (!level && !target) return;
     level += (target - level) * (1 - Math.exp(-3 * dt));
     if (Math.abs(level - target) < 0.005) level = target;
-    scene.fog.near = 100 + 100 * level;
-    scene.fog.far = 244 + 530 * level;
     cam.far = 250 + 570 * level;
     cam.updateProjectionMatrix();
     if (!level) {
@@ -123,10 +123,17 @@ export function horizon(scene, stream, available) {
         budget--;
       }
     }
-    for (const [key, t] of tiles) if (t.mesh) t.mesh.visible = !stream.active.get(key)?.group.visible;
+    for (const [key, t] of tiles)
+      if (t.mesh) {
+        t.mesh.visible = !stream.active.get(key)?.group.visible;
+        if (t.mesh.visible) t.mesh.material.color.set(0xffffff).lerp(moonlight, darkness.value);
+      }
   }
   return {
     update,
+    get level() {
+      return level;
+    },
     get count() {
       return tiles.size;
     },

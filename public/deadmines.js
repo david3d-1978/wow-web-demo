@@ -1,4 +1,6 @@
 import * as T from '/three/three.module.js';
+import { roster, spawns } from './mine-roster.js';
+import { mineEvents, localPoint } from './mine-events.js';
 import { barn, portal, returnPoint, hideout } from './hideout.js';
 
 const $ = (id) => document.getElementById(id);
@@ -156,22 +158,6 @@ const rooms = [
   [105, '登船跳板'],
   [128, '战舰上层'],
 ];
-const spawns = [
-  [6, 'miner'],
-  [13, 'miner'],
-  [23, 'ogre'],
-  [30, 'miner'],
-  [40, 'shredder'],
-  [48, 'miner'],
-  [60, 'pirate'],
-  [74, 'miner'],
-  [83, 'pirate'],
-  [92, 'pirate'],
-  [101, 'blackguard'],
-  [112, 'pirate'],
-  [125, 'pirate'],
-  [137, 'edwin'],
-];
 const checkpoints = [0, 19, 36, 56, 78, 89, 104, 118];
 const arrows = '↑↖←↙↓↘→↗';
 const legs = route.slice(1).map((end, i) => new T.Line3(route[i], end));
@@ -240,6 +226,7 @@ export function createMine({
     active = false,
     cleared = false,
     encounters = [],
+    events = null,
     checkpoint = 0,
     room = 0,
     tick = 0;
@@ -297,18 +284,55 @@ export function createMine({
     load.querySelector('span').textContent = text;
     load.querySelector('progress').value = 0;
   }
-  function encounter([index, kind]) {
-    return { index, kind, at: route[index], dead: false };
+  function encounter([index, kind, xyz, prerequisite]) {
+    return { index, kind, prerequisite, at: xyz ? localPoint(xyz) : route[index], dead: false };
+  }
+  function alarm() {
+    const e = encounters.find((e) => e.prerequisite === 'blast');
+    e.at = route[89];
+    spawn(e);
+    combat.provoke(e.actor);
+    notice('大门已炸开！迪菲亚海盗赶来增援');
   }
   function spawn(e) {
-    const rig = stream.instance.actor(e.kind);
+    const def = roster[e.kind];
+    const rig = stream.instance.actor(def?.rig ?? e.kind);
+    rig.kind = e.kind;
     const a = (e.actor = add(e.kind, rig, e.at));
     a.dungeon = e;
-    a.voice = ['ogre', 'shredder'].includes(e.kind) ? e.kind : 'rogue';
+    a.voice = def?.voice ?? 'rogue';
+    a.boss = !!def?.boss;
+    a.skill = def?.skill;
+    a.ranged = ['evoker', 'wizard', 'squall', 'engineer', 'gilnid', 'greenskin', 'cookie'].includes(e.kind);
+    if (def?.rig === 'goblin') {
+      const weapon =
+        e.kind === 'greenskin'
+          ? 'harpoon'
+          : ['gilnid', 'shipbuilder', 'smelter'].includes(e.kind)
+            ? 'maul'
+            : 'axe';
+      for (const { piece, item } of a.mounts) piece.visible = item === weapon;
+    }
+    if (a.boss) a.label.classList.add('elite');
+    if (e.kind === 'smite') {
+      a.chest = events.chest;
+      a.changeWeapons = (phase) => {
+        a.phase = phase;
+        for (const { piece, item } of a.mounts)
+          piece.visible = item === 'hammer' ? phase === 2 : item === 'axe' ? phase < 2 : phase === 1;
+        a.period = [2.15, 1.25, 2.55][phase];
+        a.power = [14, 11, 23][phase];
+        a.weapon = ['单斧', '双斧', '重锤'][phase];
+      };
+      a.onReset = () => {
+        a.swap = null;
+        a.changeWeapons(0);
+        a.chest.trigger(146);
+      };
+      a.changeWeapons(0);
+    }
     a.mesh.rotation.z = Math.atan2(route[e.index - 1].y - e.at.y, route[e.index - 1].x - e.at.x);
     if (e.kind === 'edwin') {
-      a.boss = true;
-      a.label.classList.add('elite');
       a.summon = () => {
         for (const index of [135, 138]) {
           const guard = { ...encounter([index, 'blackguard']), summoned: true };
@@ -321,7 +345,6 @@ export function createMine({
         for (const g of encounters) if (g.summoned) g.dismiss = true;
       };
     }
-    if (e.kind === 'ogre' || e.kind === 'shredder') a.label.classList.add('elite');
   }
   function release(e) {
     if (!e.actor) return;
@@ -343,6 +366,7 @@ export function createMine({
       audio.attach(tile.audio);
       active = true;
       encounters = spawns.map(encounter);
+      events = mineEvents({ world, scene, human, combat, notice, alarm });
       layer = checkpoint = room = tick = 0;
       cleared = false;
       checkpointSpawn();
@@ -366,6 +390,8 @@ export function createMine({
   function teardown() {
     for (const e of encounters) release(e);
     encounters = [];
+    events?.dispose();
+    events = null;
     audio.detach(stream.instance.audio);
     stream.leaveMine();
     Object.assign(scene, outside);
@@ -377,11 +403,7 @@ export function createMine({
   function leave() {
     if (!active || loading || !combat.alive) return;
     if (combat.inCombat) return notice('战斗结束后才能离开');
-    if (
-      cleared &&
-      [...equipment.pending].some((d) => d.dungeon && ['barb', 'defiasCape'].includes(d.id)) &&
-      !$('mineConfirm').open
-    ) {
+    if ([...equipment.pending].some((d) => d.dungeon && d.boss) && !$('mineConfirm').open) {
       $('mineConfirm').showModal();
       return;
     }
@@ -419,6 +441,14 @@ export function createMine({
     const e = a.dungeon;
     e.dead = true;
     e.corpse = 20;
+    events.unlock(a.kind);
+    if (a.kind === 'shredder') {
+      const pilot = encounters.find((b) => b.kind === 'sneed');
+      pilot.at = a.mesh.position.clone();
+      spawn(pilot);
+      combat.provoke(pilot.actor);
+      world.spell('thunder', a, 0.8, 0.45);
+    }
     if (a.kind === 'edwin') {
       cleared = true;
       for (const g of encounters) if (g.summoned) g.dismiss = true;
@@ -444,10 +474,12 @@ export function createMine({
       }
       return;
     }
+    events.update(dt);
     if ((tick -= dt) > 0) return;
     tick = 0.1;
     const { best, nearest } = direction(p);
-    if (combat.alive && !combat.inCombat && best < 110) {
+    const locked = events.gates.find((g) => g.detach);
+    if (combat.alive && !combat.inCombat && best < 110 && (!locked || nearest < locked.index)) {
       for (const i of checkpoints) if (i <= nearest && i > checkpoint) checkpoint = i;
     }
     room = rooms.findLastIndex(([i]) => nearest >= i);
@@ -460,16 +492,22 @@ export function createMine({
       const d2 = e.at.distanceToSquared(p);
       if (e.actor) {
         if (d2 > 86 ** 2 || (e.dead && (e.corpse -= 0.1) <= 0 && !e.actor.loot)) release(e);
-      } else if (!e.dead && d2 < 65 ** 2 && budget > 0) {
+      } else if (
+        !e.dead &&
+        (!e.prerequisite || (events.done.has(e.prerequisite) && (e.prerequisite !== 'blast' || !locked))) &&
+        d2 < 65 ** 2 &&
+        budget > 0
+      ) {
         spawn(e);
         budget--;
       }
     }
     encounters = encounters.filter((e) => !e.dismiss);
+    const objective = events.objective(lead, nearest);
     const angle = Math.atan2(lead.y - p.y, lead.x - p.x) - human.mesh.rotation.z;
     const arrow = arrows[(Math.round((angle * 4) / Math.PI) + 8) % 8];
     $('mineGuide').textContent = cleared ? '首领已击败' : arrow + '　' + rooms[room][1];
-    $('mineGoal').textContent = cleared ? '拾取战利品后返回月溪镇' : '击败艾德温·范克里夫';
+    $('mineGoal').textContent = cleared ? '拾取战利品后返回月溪镇' : objective;
     if (!chart.hidden) drawChart();
   }
   // World-space floor plans are registered by the WMO's actual ADT transform.
@@ -509,11 +547,13 @@ export function createMine({
     ctx.strokeStyle = '#ffdb65';
     ctx.stroke();
     ctx.setLineDash([]);
+    events.draw(ctx, xy, current, full);
     for (const e of encounters) {
-      if (e.dead || e.index < lo || e.index >= hi) continue;
+      if (e.dead || (e.prerequisite && !events.done.has(e.prerequisite)) || e.index < lo || e.index >= hi)
+        continue;
       ctx.beginPath();
-      ctx.arc(...xy(e.actor?.mesh.position ?? e.at), e.kind === 'edwin' ? 10 : 5, 0, Math.PI * 2);
-      ctx.fillStyle = e.kind === 'edwin' ? '#ff362e' : '#fd7737';
+      ctx.arc(...xy(e.actor?.mesh.position ?? e.at), roster[e.kind]?.boss ? 9 : 4, 0, Math.PI * 2);
+      ctx.fillStyle = roster[e.kind]?.boss ? '#ff362e' : '#fd7737';
       ctx.fill();
       ctx.strokeStyle = '#32160a';
       ctx.lineWidth = 2;
@@ -529,11 +569,14 @@ export function createMine({
       const labels = current
         ? [
             [75, '地精熔炉', -80, 43],
-            [101, '登船', -47, -23],
+            [102, '重拳先生', -45, -23],
+            [114, '曲奇', 12, 6],
+            [129, '绿皮队长', 16, 6],
             [137, '范克里夫', 20, 4],
           ]
         : [
             [0, '入口', -66, 8],
+            [16, '约翰森', 10, -4],
             [23, '拉克佐', -62, 32],
             [40, '斯尼德的伐木机', -152, 10],
             [64, '前往铁甲湾', 72, 12],
@@ -590,6 +633,9 @@ export function createMine({
     toggle,
     route,
     draw,
+    get events() {
+      return events;
+    },
     get active() {
       return active;
     },

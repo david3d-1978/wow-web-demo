@@ -1,28 +1,45 @@
+import { stockFor } from './class-gear.js';
 const $ = (id) => document.getElementById(id);
 export const vendors = [
   {
     kind: 'weapons',
-    name: '武器商加文',
-    x: -12,
-    y: 8,
+    name: '武器商科林娜',
+    x: -2,
+    y: 32,
+    floor: 3.32,
     heading: -2,
     h: 2,
-    stock: ['blade', 'ember', 'saber', 'shield', 'buckler', 'lion'],
+    stock: [
+      'blade',
+      'ember',
+      'saber',
+      'shield',
+      'buckler',
+      'lion',
+      'claymore',
+      'battleAxe',
+      'warHammer',
+      'pike',
+      'shortBow',
+      'apprenticeStaff',
+    ],
   },
   {
     kind: 'armorer',
     name: '护甲商艾薇',
-    x: -6,
-    y: 16,
+    x: 3,
+    y: 28,
+    floor: 3.34,
     heading: -2,
     h: 1.93,
     stock: ['helm', 'plate', 'ruby', 'fists', 'girdle', 'greaves', 'treads', 'crimson'],
   },
   {
     kind: 'inn',
-    name: '旅店老板梅拉',
-    x: -10.5,
-    y: -12,
+    name: '旅店老板法雷',
+    x: -5,
+    y: -27.5,
+    floor: 1.97,
     heading: 2.5,
     h: 2.03,
     stock: ['bread', 'cheese', 'ham', 'tonic', 'potion', 'fury'],
@@ -47,6 +64,9 @@ const describeGoods = (item) => {
   if (item.kind === 'food') return '生命 +' + item.amount + ' / 5 秒';
   if (item.kind) return (item.kind === 'rage' ? '怒气' : '生命') + ' +' + item.amount;
   return [
+    ['intellect', '智力'],
+    ['agility', '敏捷'],
+    ['spellPower', '法强'],
     ['attack', '攻击'],
     ['armor', '护甲'],
     ['hp', '生命'],
@@ -123,7 +143,8 @@ export function createTrade({
     if (!ready()) return;
     const isReturn = tab === 'buyback',
       it = items[entry.id];
-    if (isReturn ? !state.buyback.includes(entry) : !active.job.stock.includes(entry.id)) return;
+    if (isReturn ? !state.buyback.includes(entry) : !stockFor(human.role, active.job).includes(entry.id))
+      return;
     const cost = isReturn ? entry.paid : price(it);
     if (state.money < cost) return message('钱币不足。可出售背包物品或拾取战利品。', true);
     if (!put(state.bag, entry.id, undefined, entry.durability ?? 100))
@@ -180,7 +201,7 @@ export function createTrade({
         ? repairs
         : tab === 'buyback'
           ? state.buyback
-          : active.job.stock.map((id) => ({ id }));
+          : stockFor(human.role, active.job).map((id) => ({ id }));
     const grid = $('storeList');
     grid.replaceChildren();
     grid.classList.toggle('scrollable', list.length > 8);
@@ -255,6 +276,7 @@ export function createTrade({
     const entry = state.bag[ref],
       it = items[entry.id];
     if (!combat.alive || human.meal) return notice('当前无法使用');
+    if (it.kind === 'rage' && human.role !== 'warrior') return notice('怒气药水仅供战士使用');
     if (it.kind === 'food' && combat.inCombat) return notice('战斗中无法进食');
     if (it.kind !== 'food' && state.potionUntil > Date.now()) return notice('药水冷却中');
     if (it.kind === 'rage' ? human.rage >= 100 : human.hp >= human.maxHp)

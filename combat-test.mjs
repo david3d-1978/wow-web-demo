@@ -96,6 +96,7 @@ try {
     a.mesh.position.copy(demo.human.mesh.position);
     a.mesh.position.x += 6;
     a.mesh.position.y -= 5;
+    a.home.copy(a.mesh.position);
     a.timer = 10;
     a.dest = null;
   });

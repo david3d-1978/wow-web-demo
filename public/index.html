@@ -13,14 +13,75 @@
     <link rel="stylesheet" href="talents.css" />
     <link rel="stylesheet" href="bounty.css" />
     <link rel="stylesheet" href="mounts.css" />
+    <link rel="stylesheet" href="wardrobe.css" />
     <link rel="stylesheet" href="atlas.css" />
     <link rel="stylesheet" href="flight.css" />
     <link rel="stylesheet" href="deadmines.css" />
+    <link rel="stylesheet" href="characters.css" />
   </head>
   <body>
     <canvas id="game"></canvas>
+    <main id="characters" hidden>
+      <div id="turnHero" title="拖动旋转角色"></div>
+      <div id="realm"><small>东 部 王 国</small><strong>艾尔文森林</strong><i></i></div>
+      <button id="lobbyMusic" aria-pressed="true" title="开关选角音乐与音效"><span>♫</span> 音乐</button>
+      <div id="stageTools">
+        <button id="turnLeft" aria-label="向左旋转"></button>
+        <button id="zoomFace" aria-pressed="false">查看面部</button>
+        <button id="previewMove">预览动作</button>
+        <button id="turnRight" aria-label="向右旋转"></button>
+      </div>
+      <button id="previewStatus" hidden></button>
+      <div id="stageCaption"><strong id="stageName"></strong><span id="stageLevel"></span></div>
+      <aside id="rosterPanel">
+        <section id="heroPicker">
+          <header><span id="rosterHeading">选择已有角色</span></header>
+          <div id="heroes"></div>
+          <p id="emptyHeroes" hidden>本地服务器暂无角色。要迁移旧角色，请在原浏览器和原地址打开一次游戏。</p>
+          <div class="rosterActions"><button id="addHero">创建新角色</button><button id="removeHero">删除角色</button></div>
+          <button id="enterWorld" class="enter">进入世界</button>
+          <footer id="saveOrigin">
+            <span id="saveAddress"></span>
+            <button type="button" id="refreshHeroes">刷新角色列表</button>
+            <div id="importStatus" role="status"></div>
+          </footer>
+        </section>
+        <form id="newHero" autocomplete="off">
+          <section id="identity" class="lobbyFrame">
+            <header>创建角色</header>
+            <h3>种族</h3>
+            <div id="raceList" role="group" aria-label="种族"></div>
+            <div class="traits" role="group" aria-label="性别">
+              <button type="button" data-sex="male">男</button><button type="button" data-sex="female">女</button>
+            </div>
+            <h3>职业</h3>
+            <div id="classList"></div>
+            <article><img id="classIcon" alt=""><b id="classTitle"></b><p id="classInfo"></p></article>
+          </section>
+          <section id="customize" class="lobbyFrame">
+            <header>自定义外观</header>
+            <div id="features"></div>
+            <button type="button" id="randomLook">随机外观</button>
+          </section>
+          <div id="createControls">
+            <label>角色名称<input id="heroName" maxlength="12" placeholder="输入角色名" required></label>
+            <button class="enter" id="createHero">创建角色</button>
+            <button id="cancelHero" type="button">选择已有角色</button>
+          </div>
+        </form>
+        <output id="characterError" role="alert"></output>
+      </aside>
+      <dialog id="deleteHero">
+        <h2>删除「<span id="deleteName"></span>」</h2>
+        <p>装备、任务和所有进度都将永久删除。输入角色名确认。</p>
+        <input id="verifyHero" aria-label="确认角色名" autocomplete="off">
+        <div class="rosterActions"><button id="keepHero">取消</button><button id="confirmDelete" disabled>永久删除</button></div>
+      </dialog>
+    </main>
+    <output id="saveStatus" role="alert" hidden></output>
     <div id="hud" hidden>
       <output id="fps" aria-live="off">— FPS</output>
+      <button id="mineUse" hidden></button>
       <button id="mineGate" hidden>进入死亡矿井</button>
       <aside id="passage" hidden>
         <header>迪菲亚藏身处</header>
@@ -100,7 +161,7 @@
       <div id="unit">
         <div class="portrait"><canvas id="face" width="144" height="144"></canvas><b id="level">1</b></div>
         <div class="plate">
-          <strong>人类战士</strong>
+          <strong id="heroLabel">人类战士</strong>
           <div class="bar" id="health">100 / 100</div>
           <div class="bar" id="rage">怒气　0 / 100</div>
         </div>
@@ -112,6 +173,8 @@
         <div class="bar" id="targetHealth"></div>
         <small id="targetEffects"></small>
       </div>
+      <div id="classBuffs" hidden></div>
+      <button id="mendPet" hidden></button>
       <div id="battleCry" hidden></div>
       <section id="bossHud" hidden aria-label="首领霍格">
         <img src="/data/ui134163.webp" alt="" />
@@ -175,7 +238,7 @@
       </section>
       <section id="talents" class="window" hidden aria-label="战士天赋">
         <header>
-          <i class="classIcon"></i>战士天赋<small id="talentLevel"></small>
+          <i class="classIcon"></i><span id="talentTitle">战士天赋</span><small id="talentLevel"></small>
           <div id="talentBalance"></div>
           <button class="dismiss" aria-label="关闭天赋"></button>
         </header>
@@ -229,13 +292,18 @@
       <div id="numbers"></div>
       <div id="groundLoot"></div>
       <div id="lootToast" hidden role="status"></div>
-      <button id="toggleMounts" aria-expanded="false" title="坐骑藏品 (J 或 Shift+P)">
-        <img src="/data/bayHorse.webp" alt="" />坐骑 <kbd>J</kbd>
+      <button id="toggleMounts" aria-expanded="false" title="藏品 · 坐骑与套装 (J 或 Shift+P)">
+        <img src="/data/bayHorse.webp" alt="" />藏品 <kbd>J</kbd>
       </button>
-      <section id="mountJournal" class="window" hidden aria-label="坐骑藏品">
+      <section id="mountJournal" class="window" hidden aria-label="藏品">
         <header>
-          <img src="/data/bayHorse.webp" alt="" />坐骑藏品 <small id="mountCount"></small>
-          <button class="dismiss" aria-label="关闭坐骑藏品"></button>
+          <img id="collectionIcon" src="/data/bayHorse.webp" alt="" />藏品
+          <nav aria-label="藏品分类">
+            <button id="mountTab" aria-pressed="true">坐骑</button>
+            <button id="setTab" aria-pressed="false">套装</button>
+          </nav>
+          <small id="mountCount"></small>
+          <button class="dismiss" aria-label="关闭藏品"></button>
         </header>
         <div class="stableBody">
           <aside>
@@ -252,6 +320,26 @@
             </div>
             <div class="mountInfo"><strong id="horseSpeed"></strong><span id="horseSource"></span></div>
             <footer><span id="horseState"></span><button id="summonHorse"></button></footer>
+          </article>
+        </div>
+        <div id="wardrobe">
+          <aside>
+            <div id="setClass"></div>
+            <div id="setList"></div>
+          </aside>
+          <article>
+            <div id="wardrobeStage">
+              <h3 id="setName"></h3>
+              <span id="setStatus"></span>
+              <div id="setLoading" role="status"></div>
+              <div id="setTools">
+                <button id="showHelm" aria-pressed="true">头盔</button>
+                <button id="spinSet" aria-pressed="false">自动旋转</button>
+                <button id="resetSet">重置视角</button>
+              </div>
+            </div>
+            <div id="setParts"></div>
+            <div id="setDetail" aria-live="polite"></div>
           </article>
         </div>
       </section>
@@ -308,6 +396,7 @@
         <p id="respawn"></p>
       </div>
       <div id="hint">
+        <div id="castBar" hidden><img alt=""><i></i><strong></strong><time></time></div>
         <div id="xpBar" role="progressbar" aria-label="经验值"><i></i><span></span></div>
         <div id="skills" aria-label="战士技能栏"></div>
         <div id="utilities">
@@ -337,8 +426,25 @@
       <div id="notice"></div>
       <section id="controls" hidden>
         <h2>操作指南</h2>
+        <button id="logout">返回角色选择</button>
         <button id="close" aria-label="关闭">×</button>
+        <div id="musicControls">
+          <button id="musicToggle" title="开关背景音乐 (Ctrl+M)">音乐开</button>
+          <span id="musicName">背景音乐</span>
+          <input id="musicVolume" type="range" min="0" max="100" aria-label="背景音乐音量" />
+        </div>
+        <label id="weatherControls">
+          <span>本地时间　<b id="localClock"></b></span>
+          <select id="weatherMode" aria-label="天气">
+            <option value="auto">自动天气</option>
+            <option value="clear">晴朗</option>
+            <option value="rain">降雨</option>
+            <option value="storm">雷雨</option>
+          </select>
+        </label>
         <dl>
+          <dt>Ctrl + M</dt><dd>开启 / 关闭背景音乐</dd>
+          <dt>Shift + 右键</dt><dd>将背包里的单手武器装备到副手</dd>
           <dt>右键商人</dt>
           <dd>交易时右键商品购买，右键背包物品出售</dd>
           <dt>关闭商店后</dt>
@@ -350,7 +456,7 @@
           <dt>M</dt>
           <dd>世界地图，滚轮缩放，拖动平移</dd>
           <dt>J / Shift+P</dt>
-          <dd>坐骑藏品，拖入动作栏或直接召唤</dd>
+          <dd>打开藏品，管理坐骑或试穿职业套装</dd>
           <dt>C / B</dt>
           <dd>人物装备 / 背包</dd>
           <dt>右键战利品</dt>
@@ -358,11 +464,11 @@
           <dt>右键点击生物</dt>
           <dd>自动靠近并持续攻击</dd>
           <dt>N</dt>
-          <dd>战士天赋，左键加点，右键撤销未应用的点数</dd>
+          <dd>职业天赋，左键加点，右键撤销未应用的点数</dd>
           <dt>P</dt>
           <dd>技能书，拖动技能到动作栏</dd>
           <dt>训练师</dt>
-          <dd>右键学习、升级战士技能或重置天赋</dd>
+          <dd>右键学习、升级职业技能或重置天赋</dd>
           <dt>F</dt>
           <dd>开始或停止攻击</dd>
           <dt>G</dt>
@@ -409,7 +515,7 @@
       <p>正在加载本地场景…</p>
     </div>
     <dialog id="mineConfirm">
-      <strong>范克里夫的战利品尚未拾取</strong>
+      <strong>首领的战利品尚未拾取</strong>
       <p>离开后，本次副本和地上的物品会一起清除。</p>
       <button id="mineStay">继续拾取</button>
       <button id="mineAbandon">放弃并离开</button>

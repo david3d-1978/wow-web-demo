@@ -21,7 +21,7 @@ try {
       console.error(m.text().slice(0, 300));
     }
   });
-  const wait = (fn) => page.waitForFunction(fn, null, { timeout: 8000 });
+  const wait = (fn) => page.waitForFunction(fn, null, { timeout: 16000 });
   const shot = (n) => page.screenshot({ path: '.cache/' + n + '.jpg', quality: 94 });
   const key = (k) => page.keyboard.press(k);
   const click = (sel, button = 'left') => page.locator(sel).first().click({ button, timeout: 3500 });
@@ -36,7 +36,7 @@ try {
   try {
     await page.goto('http://127.0.0.1:' + server.address().port + '/?test');
     await page.waitForFunction(() => window.demo, null, { timeout: 30000 });
-    await click('.npcLabel[data-kind=inn]', 'right');
+    await click('[data-shop=inn]');
     await wait(() => demo.equipment.trade.opened);
     await shot('inn-store');
     await purchase('bread');

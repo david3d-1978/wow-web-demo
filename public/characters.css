@@ -1,0 +1,691 @@
+#characters {
+  position: fixed;
+  inset: 0;
+  --gold: #f5d387;
+  --panel: clamp(248px, 24vw, 324px);
+  --edge: clamp(12px, 2.6vw, 60px);
+  background:
+    linear-gradient(0deg, #070505ef, transparent 25%, transparent 75%, #0a0809d9),
+    linear-gradient(90deg, #0d090a40, transparent 38%, #0a060760);
+  text-shadow: 0 2px 3px #100903;
+}
+#turnHero {
+  position: absolute;
+  inset: 0;
+  cursor: grab;
+  touch-action: none;
+}
+#turnHero:active {
+  cursor: grabbing;
+}
+#realm,
+#stageCaption,
+#stageTools,
+#previewStatus,
+#createControls {
+  position: absolute;
+  left: calc(50% - min(16vw, 170px));
+  transform: translateX(-50%);
+  white-space: nowrap;
+  text-align: center;
+}
+.creating :is(#realm, #stageTools, #previewStatus),
+#createControls {
+  left: 50%;
+}
+#realm,
+#stageCaption {
+  pointer-events: none;
+}
+#realm {
+  top: 3.5%;
+}
+#realm small,
+#stageCaption span {
+  display: block;
+  color: #ffedbd;
+  letter-spacing: 4px;
+  font-size: 14px;
+}
+#realm strong,
+#stageCaption strong {
+  display: block;
+  font:
+    bold clamp(28px, 4.6vh, 56px) SimSun,
+    serif;
+  letter-spacing: 6px;
+  color: #ffe4a3;
+  text-shadow:
+    0 3px 1px #351904,
+    0 2px 12px #160c04;
+  margin: 6px 0;
+}
+#realm i {
+  display: block;
+  width: 260px;
+  height: 2px;
+  margin: 10px auto;
+  background: linear-gradient(90deg, transparent, #ffd887, transparent);
+}
+#realm i:after,
+#rosterPanel header:before,
+#rosterPanel header:after {
+  content: '';
+  display: inline-block;
+  transform: rotate(45deg);
+  width: 8px;
+  height: 8px;
+  border: 1px solid #563718;
+  background: linear-gradient(135deg, #fff7c3, #a95b17);
+  box-shadow: 0 0 0 1px #c7a872;
+}
+#realm i:after {
+  position: relative;
+  top: -9px;
+}
+#stageCaption {
+  bottom: 3%;
+}
+#stageCaption strong {
+  font-size: clamp(24px, 3.3vh, 36px);
+  letter-spacing: 3px;
+}
+.creating #stageCaption {
+  display: none;
+}
+#heroPicker,
+.lobbyFrame,
+#deleteHero {
+  color: #efdbba;
+  border: 2px ridge #c6a05d;
+  border-radius: 9px;
+  background:
+    radial-gradient(ellipse at top, #65402680, transparent 42%),
+    linear-gradient(#201a14fa, #110e0cf5 70%, #241a10f7);
+  box-shadow:
+    inset 0 0 0 3px #1b110a,
+    inset 0 0 0 4px #916d40,
+    inset 0 0 26px 6px #000a,
+    0 0 0 3px #211608,
+    0 14px 36px #000a;
+  padding: clamp(15px, 1.55vw, 24px);
+}
+#heroPicker,
+.lobbyFrame {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  width: var(--panel);
+  right: var(--edge);
+  max-height: 94vh;
+  overflow: auto;
+  scrollbar-color: #af8040 #251608;
+  scrollbar-width: thin;
+}
+#heroPicker {
+  width: clamp(310px, 29vw, 392px);
+  right: 4%;
+}
+#identity {
+  right: auto;
+  left: var(--edge);
+}
+#rosterPanel header {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 19px;
+  margin-bottom: 14px;
+  color: var(--gold);
+  font:
+    bold clamp(20px, 2.8vh, 27px) SimSun,
+    serif;
+  letter-spacing: 2px;
+  border-bottom: 1px solid #94714a9c;
+  padding-bottom: 12px;
+}
+#characters button,
+#logout {
+  font:
+    15px 'Microsoft YaHei',
+    sans-serif;
+  padding: 8px;
+  color: #ffda88;
+  text-shadow: 0 1px 2px black;
+  cursor: pointer;
+  background: linear-gradient(#49362a, #201913);
+  border: 1px solid #87613a;
+  border-radius: 4px;
+}
+#characters button:hover,
+#characters button[aria-pressed='true'],
+#logout:hover {
+  box-shadow: inset 0 0 16px #eda72a50;
+  border-color: #ffd368;
+  color: #fff2c5;
+}
+#characters button[aria-pressed='true'] {
+  background: linear-gradient(#663614, #341807);
+}
+#characters button:disabled {
+  filter: grayscale(0.7);
+  opacity: 0.6;
+  cursor: wait;
+}
+#characters .enter {
+  font:
+    bold 21px SimSun,
+    serif;
+  color: #ffdb7a;
+  letter-spacing: 3px;
+  background: linear-gradient(#aa2d1e, #791309 48%, #510804 53%, #8c1509);
+  border: 2px ridge #dda652;
+  box-shadow:
+    0 0 0 2px #251309,
+    inset 0 0 6px #220503;
+  padding: 10px;
+  width: 100%;
+  margin-top: 16px;
+}
+#characters .enter:hover {
+  filter: brightness(1.23);
+}
+#heroes {
+  max-height: 46vh;
+  overflow: auto;
+  display: grid;
+  gap: 7px;
+  min-height: 146px;
+  align-content: start;
+}
+#heroes:empty {
+  display: none;
+}
+#emptyHeroes {
+  margin: 24px 0;
+  line-height: 1.7;
+  text-align: center;
+}
+#heroes button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+  padding: 9px 7px;
+  background: linear-gradient(90deg, #3a2e22b0, #17131080);
+}
+#heroes button[aria-pressed='true'] {
+  background: linear-gradient(90deg, #7b381a, #412710);
+  box-shadow:
+    inset 0 0 0 2px #402409,
+    inset 0 0 15px #edab3655;
+}
+#heroes b {
+  display: block;
+  font-size: 17px;
+  letter-spacing: 1px;
+  overflow-wrap: anywhere;
+}
+#heroes small {
+  display: block;
+  color: #e0c5a0;
+  margin-top: 4px;
+  font-size: 12px;
+}
+#heroes img {
+  margin-left: auto;
+  width: 26px;
+  height: 26px;
+  border: 1px solid #ce9e5d;
+  border-radius: 50%;
+}
+#heroes .racePortrait {
+  width: 42px;
+  height: 42px;
+  flex-shrink: 0;
+}
+#saveOrigin {
+  margin-top: 16px;
+  border-top: 1px solid #aa89565e;
+  padding-top: 10px;
+  color: #cdb99f;
+  text-align: center;
+  line-height: 1.8;
+  font-size: 13px;
+}
+#saveAddress {
+  display: block;
+}
+#characters #refreshHeroes {
+  background: transparent;
+  padding: 2px 7px;
+  border: 0;
+  font-size: 13px;
+  color: var(--gold);
+  text-decoration: underline;
+}
+#saveStatus,
+#characterError:not(:empty),
+#previewStatus {
+  position: absolute;
+  bottom: 4%;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 3;
+  padding: 9px 12px;
+  border: 1px solid #c69953;
+  background: #251813ed;
+  color: #ffda9a;
+  border-radius: 4px;
+}
+#saveStatus {
+  position: fixed;
+  bottom: auto;
+  top: 8px;
+  z-index: 1000;
+}
+#characterError:not(:empty) {
+  bottom: auto;
+  top: 14%;
+  color: #ffab98;
+}
+#previewStatus {
+  bottom: auto;
+  top: 16%;
+  cursor: pointer;
+}
+.rosterActions,
+.traits {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+.rosterActions button,
+.traits button {
+  flex: 1;
+}
+.lobbyFrame h3 {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 14px;
+  font-weight: 500;
+  color: #e6c187;
+  letter-spacing: 2px;
+  text-align: center;
+  margin: 13px 0 8px;
+}
+.lobbyFrame h3:before,
+.lobbyFrame h3:after {
+  content: '';
+  height: 1px;
+  flex: 1;
+  background: linear-gradient(90deg, transparent, #af8550);
+}
+.lobbyFrame h3:after {
+  transform: rotate(180deg);
+}
+#raceList,
+#classList {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+#characters :is(#raceList, #classList) button {
+  display: grid;
+  gap: 5px;
+  justify-items: center;
+  padding: 7px 0;
+  font-size: 13px;
+  white-space: nowrap;
+}
+#characters #raceList button:nth-child(-n + 3) {
+  background: linear-gradient(#263449, #16171a);
+}
+#characters #raceList button:nth-child(n + 4) {
+  background: linear-gradient(#52201a, #20120e);
+}
+#characters :is(#raceList, #classList) button[aria-pressed='true'] {
+  color: #ffedba;
+  border-color: #ffcf70;
+  box-shadow:
+    inset 0 0 0 1px #be8b3f,
+    inset 0 0 15px #eda72a88;
+}
+.racePortrait,
+#classList img {
+  display: block;
+  width: clamp(38px, 5.9vh, 54px);
+  height: clamp(38px, 5.9vh, 54px);
+  border-radius: 6px;
+  box-shadow: 0 2px 6px #000b;
+}
+.racePortrait {
+  background-image: url(/data/races.webp);
+  background-size: 800% 400%;
+}
+#classList img {
+  border-radius: 50%;
+  border: 2px ridge #d59a4b;
+}
+#characters .traits button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 5px;
+}
+.traits button:before {
+  content: '';
+  width: 24px;
+  height: 24px;
+  background: url(/data/sex.webp) left/200% 100%;
+}
+.traits button + button:before {
+  background-position: right;
+}
+#newHero article {
+  border-top: 1px solid #b8995b50;
+  padding-top: 12px;
+  margin-top: 14px;
+  color: #ffdf8c;
+  font-size: 14px;
+}
+#newHero p,
+#deleteHero p {
+  font-size: 13px;
+  color: #ead3b2;
+  line-height: 1.7;
+  margin: 5px 0;
+}
+#newHero article img {
+  display: none;
+}
+.feature h3 {
+  margin: clamp(11px, 2vh, 21px) 0 9px;
+}
+.cycle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: #0d0806b0;
+  border: 1px inset #624328;
+  border-radius: 4px;
+}
+#characters .cycle > button {
+  padding: 0;
+  width: 30px;
+  height: 34px;
+  font:
+    bold 26px/24px Georgia,
+    serif;
+}
+.cycle span {
+  flex: 1;
+  display: flex;
+  justify-content: center;
+  gap: 4px;
+  font:
+    bold 16px Georgia,
+    serif;
+  color: #fff1d1;
+  letter-spacing: 2px;
+}
+#characters .swatches button {
+  flex: 1 1 0;
+  padding: 0;
+  max-width: 26px;
+  height: 23px;
+  border-radius: 3px;
+  border: 1px solid #715436;
+  background-image: none;
+}
+#characters .swatches button[aria-pressed='true'] {
+  border: 2px solid #fff0ad;
+  box-shadow: 0 0 4px #ffc34a;
+}
+#characters #randomLook {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin: 22px auto 0;
+  width: 100%;
+}
+#randomLook:before {
+  content: '';
+  width: 26px;
+  height: 26px;
+  background: url(/data/dice.webp) top/100% 200%;
+}
+#stageTools {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  bottom: 15%;
+}
+.creating #stageTools {
+  bottom: calc(3% + 119px);
+}
+#characters #turnLeft,
+#characters #turnRight {
+  width: 36px;
+  height: 36px;
+  background: url(/data/rotate.webp) center/165% 165%;
+  border: none;
+  box-shadow: none;
+}
+#turnLeft {
+  transform: scaleX(-1);
+}
+#characters #zoomFace,
+#characters #previewMove,
+#characters #lobbyMusic {
+  border-radius: 4px;
+  padding: 6px 11px;
+  font-size: 13px;
+  background: #16120eec;
+}
+#characters #lobbyMusic {
+  z-index: 2;
+  position: absolute;
+  top: 14px;
+  right: var(--edge);
+  color: var(--gold);
+}
+#characters #previewStatus {
+  background: #27190ee8;
+  padding: 8px 12px;
+  font-size: 13px;
+}
+#characters.creating #realm small:before {
+  content: '';
+  display: inline-block;
+  width: 24px;
+  height: 24px;
+  vertical-align: middle;
+  margin-right: 9px;
+  background: url(/data/factions.webp) left/200% 100%;
+}
+#characters.creating[data-faction='horde'] #realm small:before {
+  background-position: right;
+}
+#lobbyMusic span {
+  font-size: 19px;
+  vertical-align: middle;
+}
+#lobbyMusic[aria-pressed='false'] {
+  filter: grayscale(1);
+  text-decoration: line-through;
+}
+#createControls {
+  bottom: 3%;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: end;
+  gap: 10px;
+  width: min(362px, 36vw);
+}
+#createControls label {
+  grid-column: 1/-1;
+  text-shadow: 0 1px 4px #100703;
+  font-weight: bold;
+  color: #ffdf91;
+  letter-spacing: 2px;
+}
+#characters input {
+  display: block;
+  background: #100b07ed;
+  border: 2px ridge #b88a49;
+  border-radius: 4px;
+  margin-top: 5px;
+  padding: 8px;
+  width: 100%;
+  font-size: 16px;
+  color: #fff6dd;
+  text-align: center;
+  user-select: text;
+}
+#characters input:focus {
+  outline: 1px solid #daac5d;
+}
+#characters #createControls button {
+  margin: 0;
+  padding: 8px;
+  height: 41px;
+}
+#deleteHero {
+  width: min(365px, 90vw);
+}
+#deleteHero::backdrop {
+  background: #000a;
+}
+#logout {
+  display: block;
+  margin: 4px auto;
+}
+#rage.caster {
+  background:
+    linear-gradient(90deg, transparent var(--rage), #101420 var(--rage)),
+    linear-gradient(var(--power), #19334a);
+}
+@media (max-height: 710px) and (min-width: 860px) {
+  #newHero article {
+    display: none;
+  }
+  #rosterPanel header {
+    margin-bottom: 7px;
+    padding-bottom: 6px;
+  }
+  .lobbyFrame h3 {
+    margin: 8px 0 5px;
+  }
+  .lobbyFrame {
+    padding: 14px;
+  }
+  #characters #randomLook {
+    margin-top: 11px;
+  }
+  .creating #stageTools {
+    bottom: calc(3% + 110px);
+  }
+  #realm small,
+  #createControls label {
+    font-size: 0;
+  }
+  #realm strong {
+    font-size: 24px;
+  }
+}
+@media (max-width: 859px) {
+  #realm,
+  #stageTools,
+  #stageCaption {
+    left: 50%;
+  }
+  #stageCaption,
+  #realm small,
+  #realm i {
+    display: none;
+  }
+  #realm strong {
+    font-size: 22px;
+  }
+  #realm {
+    top: 1%;
+  }
+  #rosterPanel {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    max-height: 48vh;
+    overflow: auto;
+    background: #100e0afa;
+    padding: 10px;
+  }
+  #newHero:not([hidden]) {
+    display: grid;
+    gap: 10px;
+    grid-template-columns: 1fr 1fr;
+    align-items: start;
+  }
+  #createControls {
+    position: static;
+    transform: none;
+    width: 100%;
+    grid-column: 1/-1;
+  }
+  #heroPicker,
+  .lobbyFrame {
+    position: static;
+    width: 100%;
+    transform: none;
+    max-height: none;
+    padding: 14px;
+  }
+  #heroPicker {
+    max-width: 520px;
+    margin: auto;
+  }
+  #stageTools,
+  .creating #stageTools {
+    bottom: 49%;
+  }
+  #characters #lobbyMusic {
+    top: 6px;
+    font-size: 0;
+  }
+  #heroes {
+    min-height: 0;
+    max-height: 22vh;
+  }
+  #classList img,
+  .racePortrait {
+    width: 32px;
+    height: 32px;
+  }
+  #newHero article {
+    display: none;
+  }
+  .lobbyFrame h3 {
+    margin-top: 7px;
+  }
+  #characters .cycle > button {
+    width: 23px;
+    height: 28px;
+  }
+  #rosterPanel header {
+    gap: 9px;
+    font-size: 17px;
+    margin-bottom: 6px;
+  }
+}
+@media (max-width: 535px) {
+  #newHero:not([hidden]) {
+    grid-template-columns: 100%;
+  }
+  #rosterPanel header {
+    font-size: 16px;
+  }
+}

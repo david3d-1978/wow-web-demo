@@ -3,8 +3,14 @@ import { createReadStream, existsSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
 import { assetWorker } from './asset-worker.mjs';
+import { characterRequest, characterStore } from './character-store.mjs';
 process.chdir(fileURLToPath(new URL('.', import.meta.url)));
 let worker;
+let saves;
+function characters() {
+  // Test servers use an ephemeral port and must never touch the player's database.
+  return (saves ??= characterStore(port === 0 ? ':memory:' : undefined));
+}
 function assets() {
   if (!worker || worker.stopped) worker = assetWorker();
   return worker;
@@ -16,16 +22,19 @@ const types = {
   css: 'text/css',
   json: 'application/json',
   bin: 'application/octet-stream',
+  mp3: 'audio/mpeg',
+  ogg: 'audio/ogg',
 };
 export const server = createServer((req, res) => {
   const path = req.url.split('?')[0];
+  if (path === '/api/characters') return characterRequest(req, res, characters);
   if (!['GET', 'HEAD'].includes(req.method)) {
     res.writeHead(405);
     res.end();
     return;
   }
   // There is intentionally no file-system fallback for /data.
-  const asset = /^\/data\/([a-zA-Z0-9_-]{1,100}\.(json|bin|webp))$/.exec(path);
+  const asset = /^\/data\/([a-zA-Z0-9_-]{1,100}\.(json|bin|webp|mp3|ogg))$/.exec(path);
   if (asset) {
     assets().send(asset[1], types[asset[2]], req.method === 'HEAD', res);
     return;
@@ -50,7 +59,10 @@ export const server = createServer((req, res) => {
   });
   createReadStream(file).pipe(res);
 });
-server.once('close', () => worker?.stop());
+server.once('close', () => {
+  worker?.stop();
+  saves?.close();
+});
 const port = Number(process.env.PORT || 5188);
 function ready(port) {
   const url = 'http://127.0.0.1:' + port;

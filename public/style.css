@@ -236,6 +236,42 @@ button:hover {
   color: #ffe396;
   font-weight: bold;
 }
+#weatherControls {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 9px 0;
+  color: #ffdc83;
+  border-bottom: 1px solid #b990524d;
+}
+#weatherMode {
+  color: #ffdc83;
+  background: #30251a;
+  border: 1px solid #af874c;
+  padding: 4px 9px;
+  border-radius: 4px;
+}
+#musicControls {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border-block: 1px solid #b990524d;
+  margin-top: 12px;
+  padding: 8px 0;
+  color: #ffdc83;
+}
+#musicToggle {
+  border: 1px solid #af874c;
+  border-radius: 4px;
+  padding: 4px 10px;
+  background: linear-gradient(#813325, #421713);
+  color: #ffdc83;
+}
+#musicVolume {
+  margin-left: auto;
+  accent-color: #e3b561;
+  width: 105px;
+}
 #controls {
   pointer-events: auto;
   position: absolute;

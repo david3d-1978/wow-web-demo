@@ -1,11 +1,19 @@
 import * as T from '/three/three.module.js';
+import { chooseCharacter } from './characters.js';
+import { classes } from './classes.js';
+import { forest, wild } from './elwynn.js';
+import { miners, workKobold } from './kobolds.js';
 import { createMounts } from './mounts.js';
 import { createFlights } from './flight.js';
 import { createAtlas } from './atlas.js';
+import { createWorldMusic } from './music.js';
+import { skyDome } from './sky.js';
+import { environment } from './environment.js';
 import { makeCombat } from './combat.js';
 import { createTraining } from './training.js';
 import { inventory } from './inventory.js';
 import { createQuests } from './quests.js';
+import { roster } from './mine-roster.js';
 import { createMine } from './deadmines.js';
 import { work } from './hideout.js';
 import { loadWorld, mapPoint } from './world.js';
@@ -31,21 +39,7 @@ addEventListener('resize', resize);
 // Fade the towers and their M2 statues together, just inside the far plane.
 scene.fog = new T.Fog(0xd6e4cc, 100, 244);
 scene.background = new T.Color(0xd6e4cc);
-const sky = new T.Mesh(
-  new T.SphereGeometry(205, 40, 24),
-  new T.ShaderMaterial({
-    side: T.BackSide,
-    depthWrite: false,
-    vertexShader: `varying vec3 dir;void main(){dir=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
-    fragmentShader: `varying vec3 dir;void main(){
-    vec3 d=normalize(dir);
-    vec3 c=mix(vec3(.67,.78,.60),vec3(.11,.43,.84),smoothstep(-.04,.64,d.z));
-    c+=vec3(1.,.77,.39)*pow(max(dot(d,normalize(vec3(.15,.4,.85))),0.),14.)*.46;
-    gl_FragColor=vec4(c,1.);
-    #include <colorspace_fragment>
-  }`,
-  }),
-);
+const sky = skyDome();
 scene.add(sky);
 sky.renderOrder = -1000;
 const sun = new T.DirectionalLight(0xffe2ad, 2.25);
@@ -68,6 +62,7 @@ function drawMap(player, yaw, animals, selected, quests, stream) {
   map.fillRect(0, 0, 320, 320);
   stream.drawMap(map, cx, cy);
   for (const a of animals) {
+    if (!a.mesh.visible || (a.mineSite && Math.abs(a.mesh.position.z - player.z) > 7)) continue;
     const [x, y] = mapPoint(a.mesh.position);
     map.fillStyle = a.dead
       ? '#888'
@@ -77,7 +72,7 @@ function drawMap(player, yaw, animals, selected, quests, stream) {
           ? '#ff5137'
           : a.objective
             ? '#ff8527'
-            : a.west
+            : a.west || a.aggressive
               ? '#ff5137'
               : '#ffdb57';
     map.strokeStyle = '#2c1e10';
@@ -110,12 +105,8 @@ function drawMap(player, yaw, animals, selected, quests, stream) {
   map.restore();
 }
 const specs = {
+  ...wild,
   miner: ['迪菲亚矿工', 1, 2],
-  pirate: ['迪菲亚海盗', 1, 1.92],
-  blackguard: ['迪菲亚黑衣卫兵', 1.02, 2],
-  ogre: ['拉克佐', 1.16, 3.4],
-  shredder: ['斯尼德的伐木机', 0.9, 3.8],
-  edwin: ['艾德温·范克里夫', 1.22, 2.33],
   defias: ['迪菲亚盗贼', 1, 1.96],
   harvest: ['收割傀儡', 0.82, 3.12],
   riverpaw: ['河爪豺狼人', 1.06, 2.2],
@@ -145,29 +136,34 @@ function shadow() {
 }
 async function start() {
   const world = await loadWorld(scene, (p) => (document.querySelector('progress').value = p));
-  const human = world.actor('human'),
-    body = human.mesh,
-    p = body.position,
-    animals = [];
+  const animals = [];
   const shade = shadow(),
     ray = new T.Raycaster();
   function feet(a, size) {
     a.shadow = new T.Mesh(new T.PlaneGeometry(size, size), shade);
     scene.add(a.shadow);
   }
-  feet(human, 1.35);
+  const human = await chooseCharacter({ world, feet, cam, renderer, scene, sun });
+  const body = human.mesh,
+    p = body.position;
+  human.role = human.profile.role;
+  const characterClass = classes[human.role];
+  $('heroLabel').textContent = human.profile.name;
+  $('heroLabel').title = characterClass.title;
+  $('skills').setAttribute('aria-label', characterClass.title + '技能栏');
+  if (human.role !== 'warrior') {
+    $('rage').classList.add('caster');
+    $('rage').style.setProperty('--power', human.role === 'mage' ? '#326feb' : '#e79219');
+    $('sheet').querySelector('.classIcon').style.backgroundImage = 'url(/data/' + human.role + '.webp)';
+  }
   for (const [kind, x, y, angle] of [
     ['deer', -15, -1, 1.4],
     ['rabbit', -19, -7, 2],
     ['sheep', -10, -10, 2.9],
-    ['boar', -6, 3, -1],
-    ['wolf', 4, -9, 3.6],
-    ['boar', -14, 12, -1],
-    ['wolf', 14, 3, 2.8],
   ])
     addAnimal(kind, x, y, angle);
   function addAnimal(kind, x, y, angle, a = world.actor(kind)) {
-    const [name, scale, h] = specs[kind];
+    const [name, scale, h] = roster[kind]?.spec ?? specs[kind];
     a.mesh.scale.setScalar(scale);
     a.mesh.position.set(x, y, world.height(x, y));
     a.mesh.rotation.z = angle;
@@ -221,7 +217,7 @@ async function start() {
     drop: (a) => {
       if (a.dungeon) mine.killed(a);
       if (a.dungeon?.summoned) return;
-      if (!a.boss || a.dungeon) equipment.drop(a);
+      if (!a.boss || a.dungeon || a.mineSite) equipment.drop(a, quests.loot(a));
       quests.kill(a);
     },
   });
@@ -289,7 +285,63 @@ async function start() {
       if (goldshire) quests.arrived();
     },
   });
+  const forestOptions = {
+    world,
+    human,
+    audio: combat.audio,
+    add(site, at, rig) {
+      const a = addAnimal(site.kind, at.x, at.y, site.angle, rig);
+      a.mesh.position.copy(at);
+      a.home.copy(at);
+      a.forest = true;
+      a.level = site.level;
+      if (site.mine) {
+        a.kind = site.kind;
+        a.mineSite = site;
+        a.name =
+          site.elite ?? (site.patrol ? '狗头人巡逻兵' : site.level >= 7 ? '狗头人掘地工' : '狗头人矿工');
+        a.label.hidden = true;
+        if (site.elite) {
+          a.boss = true;
+          a.skill = site.mine === 'jasper' ? '碎岩术' : '矿镐重击';
+          a.mesh.scale.setScalar(1.22);
+          a.h *= 1.25;
+          a.label.classList.add('elite');
+        }
+      }
+      a.aggressive = !['boar', 'wolf'].includes(a.kind) || (a.kind === 'wolf' && a.level >= 7);
+      if (a.kind === 'hogger') {
+        a.boss = true;
+        a.label.classList.add('elite');
+      }
+      if (a.kind === 'wolf' && a.level >= 7) a.name = '森林潜伏者';
+      if (a.kind === 'boar') a.name = '石牙野猪';
+      a.label.firstChild.textContent = a.level + '级 ' + a.name;
+      a.objective = quests.objective(a.kind, a);
+      combat.initialize(a);
+      return a;
+    },
+    remove(a) {
+      if (selected === a) select(null);
+      if (combat.enemy === a) combat.stop();
+      if (drag?.labelTarget === a) drag = null;
+      if (a.loot) a.loot.owner = null;
+      animals.splice(animals.indexOf(a), 1);
+      a.mixer.stopAllAction();
+      a.mixer.uncacheRoot(a.mesh);
+      a.mesh.removeFromParent();
+      a.mesh.skeleton.dispose();
+      if (!a.mineSite) a.mesh.geometry.dispose();
+      a.gearGroup?.removeFromParent();
+      a.shadow.removeFromParent();
+      a.shadow.geometry.dispose();
+      a.label.remove();
+    },
+  };
+  const elwynn = forest(forestOptions);
+  const kobolds = miners(forestOptions);
   const quests = createQuests({
+    elwynn,
     mounts,
     flights,
     createMob(job, rig) {
@@ -315,13 +367,6 @@ async function start() {
       if (a.dead) job.respawnAt = performance.now() + 1000 * a.dead;
       if (a.loot) a.loot.owner = null;
       animals.splice(animals.indexOf(a), 1);
-    },
-    spawnHogger() {
-      if (animals.some((a) => a.boss)) return;
-      const boss = addAnimal('hogger', 10, 1, Math.PI);
-      boss.boss = true;
-      boss.label.classList.add('elite');
-      combat.initialize(boss);
     },
     training,
     world,
@@ -425,14 +470,20 @@ async function start() {
     else if (selected) beginAttack(selected);
     else notice('请先选中一个目标');
   }
-  function activate(action) {
+  function activate(action, alternate = false) {
     if (human.flying) return;
     if (human.airborne && !action.mount) return notice('请先降落再使用技能');
     if (action.mount) mounts.use(action.id);
     else if (action.id === 'attack') toggleAttack();
-    else if (combat.use(action, selected, grounded)) {
+    else if (combat.use(action, selected, grounded, alternate)) {
       auto = false;
-      if (action.weapon || action.shield || action.id === 'charge') yaw = body.rotation.z;
+      if (
+        (action.role && !action.self && !action.area) ||
+        action.weapon ||
+        action.shield ||
+        action.id === 'charge'
+      )
+        yaw = body.rotation.z;
     }
   }
   let returning = false;
@@ -452,7 +503,7 @@ async function start() {
   }
   function select(a) {
     lastTab = null;
-    if (a !== selected) combat.stop();
+    if (a !== selected || (!a && combat.casting)) combat.stop();
     selected = a;
     $('target').hidden = !a;
     ring.visible = !!a;
@@ -468,16 +519,10 @@ async function start() {
   }
   $('help').onclick = $('close').onclick = help;
   spawn();
-  const locationKey = 'goldshire.location.v1';
   let lastLocation = '',
     saveTime = 0;
   async function restoreLocation() {
-    let saved;
-    try {
-      saved = JSON.parse(localStorage.getItem(locationKey));
-    } catch {
-      return;
-    }
+    const saved = human.profile.data.position;
     if (!saved) return;
     const { x, y, z, facing, angle, tilt, distance } = saved;
     if (![x, y, z, facing, angle, tilt, distance].every(Number.isFinite) || Math.abs(z) > 5000) return;
@@ -503,6 +548,18 @@ async function start() {
     zoom = clamp(distance, 2.4, 19);
   }
   await restoreLocation();
+  const music = createWorldMusic({ world, human, mine, equipment, notice });
+  const climate = environment({ world, human, mine, scene, cam, sky, sun, hemi, audio: combat.audio });
+  const savedVitals = human.profile.data.vitals;
+  if (
+    savedVitals &&
+    Number.isFinite(savedVitals.hp) &&
+    savedVitals.hp > 0 &&
+    Number.isFinite(savedVitals.power)
+  ) {
+    human.hp = clamp(savedVitals.hp, 1, human.maxHp);
+    human.rage = clamp(savedVitals.power, 0, 100);
+  }
   function saveLocation() {
     if (
       mine.active ||
@@ -525,24 +582,46 @@ async function start() {
       distance: zoom,
     });
     if (value === lastLocation) return;
-    try {
-      localStorage.setItem(locationKey, value);
-      lastLocation = value;
-    } catch {
-      notice('无法保存当前位置，请检查浏览器存储权限');
-    }
+    human.profile.write('position', JSON.parse(value));
+    lastLocation = value;
   }
-  addEventListener('pagehide', saveLocation);
+  function saveCharacter() {
+    saveLocation();
+    if (!combat.alive || combat.inCombat || mine.loading || mine.active) return;
+    human.profile.write('vitals', { hp: human.hp, power: human.rage });
+  }
+  $('logout').onclick = async () => {
+    if (mine.loading || human.flying || combat.inCombat || !combat.alive || !grounded)
+      return notice('请先在地面脱离战斗后再切换角色');
+    if (mine.active && !confirm('退出会重置副本现场，确定返回角色选择吗？')) return;
+    saveCharacter();
+    if (!(await human.profile.flush(true))) return;
+    const url = new URL(location.href);
+    url.searchParams.delete('test');
+    location.replace(url);
+  };
+  function saveBeforeLeaving() {
+    saveCharacter();
+    human.profile.flush(true);
+  }
+  addEventListener('pagehide', saveBeforeLeaving);
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) saveLocation();
+    if (document.hidden) saveBeforeLeaving();
   });
   addEventListener('keydown', (e) => {
+    if (e.target === $('weatherMode') && e.code !== 'Escape') return;
+    if (e.ctrlKey && e.code === 'KeyM' && !e.altKey && !e.metaKey) {
+      e.preventDefault();
+      if (!e.repeat) music.toggle();
+      return;
+    }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     const k = e.code;
     if (['Space', 'Tab', 'Home', 'NumpadDivide'].includes(k)) e.preventDefault();
     if (e.repeat) return;
     if (mine.loading || $('mineConfirm').open) return;
     if (mine.active || mine.passage.shown) {
+      if (mine.active && k === 'KeyT') return mine.events.use();
       if (mine.active && k === 'Home') return mine.leave();
       if (k === 'KeyM') return mine.toggle();
       if (!$('mineChart').hidden) {
@@ -608,17 +687,13 @@ async function start() {
             ? 13
             : 0;
     const skill = slot && combat.bar.at(slot);
-    if (skill) activate(skill);
+    if (skill) activate(skill, e.shiftKey);
     if (k === 'KeyF') toggleAttack();
     if (k === 'Home') {
       spawn();
       // Don't resume the previous city if the page closes during the return.
       lastLocation = '';
-      try {
-        localStorage.removeItem(locationKey);
-      } catch {
-        notice('浏览器未能保存回城位置');
-      }
+      human.profile.write('position', null);
     }
     if (k === 'KeyW' || k === 'KeyS') auto = false;
     if (k === 'KeyR' || k === 'NumLock') {
@@ -630,6 +705,7 @@ async function start() {
       notice(walking ? '步行' : '跑步');
     }
     if (k === 'Space' && mounts.current?.airSpeed && !human.airborne && !combat.inCombat) {
+      if (world.shelter(p).covered) return notice('请到露天区域起飞');
       saveLocation();
       if (mounts.pilot.start()) {
         quests.cancel();
@@ -641,7 +717,7 @@ async function start() {
       }
       return;
     }
-    if (k === 'Space' && grounded && !combat.charging) {
+    if (k === 'Space' && grounded && !human.stunned && !combat.charging) {
       vz = 7.6;
       grounded = false;
     }
@@ -689,6 +765,7 @@ async function start() {
         best = hit ? 0 : 50;
       for (const a of animals) {
         // Usable click volume even for a rabbit or sparsely skinned limbs.
+        if (!a.mesh.visible) continue;
         const center = a.mesh.position.clone();
         center.z += a.dead ? 0.2 : a.h * 0.48;
         const point = ray.ray.intersectSphere(new T.Sphere(center, Math.max(0.5, a.h * 0.58)), new V());
@@ -698,6 +775,11 @@ async function start() {
           best = distance;
           hit = a;
         }
+      }
+      if (e.button === 2 && !drag.labelTarget && mine.events?.pick(ray.ray, best)) {
+        buttons.delete(e.button);
+        drag = null;
+        return;
       }
       if (e.button === 2 && !drag.labelTarget) hit = quests.pick(ray.ray, best) ?? hit;
       if (hit?.isNPC) {
@@ -709,7 +791,7 @@ async function start() {
       if (hit || e.button === 0) select(hit);
       if (human.airborne && e.button === 2) hit = null;
       if (hit && e.button === 2) {
-        if (hit.dead && hit.kind === 'hogger') notice('霍格已被击败，返回巡查官莱娜处领取力量套装');
+        if (hit.dead && hit.kind === 'hogger') notice('霍格已被击败，返回巡查官莱娜处领取职业套装');
         else if (hit.dead) equipment.collect(hit.loot);
         else beginAttack(hit);
       }
@@ -721,7 +803,7 @@ async function start() {
     zoom = clamp(zoom + e.deltaY * 0.012, 2.4, 19);
   };
   function stepPlayer(dt) {
-    if (!combat.alive) {
+    if (!combat.alive || (human.stunned && grounded)) {
       auto = false;
       combat.player(dt, 0, false);
       human.shadow.position.copy(p);
@@ -765,7 +847,8 @@ async function start() {
       ((follow && !follow.running ? (follow.talking ? 0.08 : 0.22) : 0) - combatPitch) *
       (1 - Math.exp(-dt * 4));
     const speed =
-      ((walking ? 2.5 : fwd < 0 ? 4.3 : 6.94) * mounts.speed * dt) / Math.max(1, Math.hypot(fwd, strafe));
+      ((walking ? 2.5 : fwd < 0 ? 4.3 : 6.94) * mounts.speed * (human.slow ? 0.55 : 1) * dt) /
+      Math.max(1, Math.hypot(fwd, strafe));
     const dx = (Math.cos(yaw) * fwd - Math.sin(yaw) * strafe) * speed,
       dy = (Math.sin(yaw) * fwd + Math.cos(yaw) * strafe) * speed;
     const status = $('streamStatus');
@@ -850,7 +933,7 @@ async function start() {
     a.mixer.update(dt);
   }
   function stepAnimal(a, dt) {
-    if (a.west || a.dungeon) {
+    if (a.west || a.dungeon || a.forest) {
       const far = a.mesh.position.distanceToSquared(p) > 42 ** 2;
       if (a.mesh.castShadow === far)
         a.mesh.traverse((child) => {
@@ -868,7 +951,8 @@ async function start() {
       }
     }
     if (!combat.mob(a, dt)) {
-      if (a.tunnel) work(a, dt, combat.audio, a.mesh.position.distanceTo(p), world);
+      if (a.mineSite) workKobold(a, dt, combat.audio, a.mesh.position.distanceTo(p), world);
+      else if (a.tunnel) work(a, dt, combat.audio, a.mesh.position.distanceTo(p), world);
       else wander(a, dt);
     }
     const q = a.mesh.position,
@@ -882,7 +966,7 @@ async function start() {
     pos.project(cam);
     a.label.hidden =
       pos.z > 1 || pos.z < 0 || dist > 32 || !!world.hit(cam.position, line.normalize(), range);
-    a.label.classList.toggle('hostile', a.hostile || a.west || !!a.dungeon);
+    a.label.classList.toggle('hostile', a.hostile || a.west || a.aggressive || !!a.dungeon);
     a.label.classList.toggle('fallen', !!a.dead);
     a.label.classList.toggle('objective', !a.dead && a.objective);
     a.health.hidden = !a.boss && a !== selected && !a.hostile;
@@ -908,7 +992,7 @@ async function start() {
   }
   function camera() {
     const focus = p.clone();
-    focus.z += human.mount ? 2.35 : 1.45;
+    focus.z += (human.mount ? 2.35 : 1.45) + (human.height - 2.1) * 0.65;
     const elevation = Math.min(1.28, pitch + combatPitch);
     const v = new V(
       -Math.cos(view) * Math.cos(elevation),
@@ -918,7 +1002,7 @@ async function start() {
     let d = Math.min(zoom, (world.hit(focus, v, zoom)?.distance ?? zoom + 0.22) - 0.22);
     // The ADT still has height samples above underground rooms, including
     // cells cut out of the rendered terrain. The WMO ray handles those rooms.
-    const below = mine.active || focus.z < world.height(focus.x, focus.y);
+    const below = mine.active || world.inCave || focus.z < world.height(focus.x, focus.y);
     for (let i = 0.5; !below && i <= d; i += 0.4) {
       const x = focus.x + i * v.x,
         y = focus.y + i * v.y;
@@ -928,7 +1012,7 @@ async function start() {
       }
     }
     // A tight wall can push the camera inside the player's cape or mount.
-    const visible = d > (human.mount ? 1.9 : mine.passage.shown ? 1.85 : 1.05);
+    const visible = d > (human.mount ? 1.9 : mine.passage.shown || world.inCave ? 1.85 : 1.05);
     body.visible = visible;
     if (human.gearGroup) human.gearGroup.visible = visible;
     if (mounts.activeRig) mounts.activeRig.mesh.visible = visible;
@@ -938,7 +1022,6 @@ async function start() {
     cam.updateMatrixWorld();
     sky.position.copy(cam.position);
     sun.target.position.copy(p).round();
-    sun.position.copy(sun.target.position).add(new V(12, 32, 68));
   }
   let last = performance.now();
   let sampleStart = last,
@@ -962,6 +1045,8 @@ async function start() {
       p.z = world.height(p.x, p.y);
       returning = false;
     }
+    elwynn.update(dt);
+    kobolds.update(dt);
     combat.tick(dt);
     const fallen = animals.find((a) => a.expired);
     if (fallen) {
@@ -982,7 +1067,7 @@ async function start() {
       flights.update(dt);
     }
     if (now >= saveTime) {
-      saveLocation();
+      saveCharacter();
       saveTime = now + 2000;
     }
     camera();
@@ -990,8 +1075,17 @@ async function start() {
     world.horizon.update(dt, cam, human.airborne ? p.z - world.height(p.x, p.y) : 0);
     human.updateGear(dt, cam);
     mine.update(dt);
+    climate.update(dt, now);
+    music.update(now);
     for (const a of animals) {
-      const near = a.mesh.position.distanceToSquared(p) < 210 ** 2 || a.hostile || a.returning;
+      const near =
+        (!a.forest || !!a.mineSite === !!world.inCave) &&
+        (a.mesh.position.distanceToSquared(p) < 210 ** 2 || a.hostile || a.returning);
+      if (!near && a.forest) {
+        if (selected === a) select(null);
+        if (combat.enemy === a) combat.stop();
+        if (a.hostile || a.returning) combat.mob(a, dt);
+      }
       a.mesh.visible = a.shadow.visible = near;
       if (near) stepAnimal(a, dt);
       else a.label.hidden = true;
@@ -1024,6 +1118,8 @@ async function start() {
       world,
       human,
       animals,
+      elwynn,
+      kobolds,
       renderer,
       cam,
       scene,
@@ -1035,6 +1131,8 @@ async function start() {
       mounts,
       flights,
       mine,
+      music,
+      climate,
     };
   $('loading').remove();
   $('hud').hidden = false;

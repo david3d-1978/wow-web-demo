@@ -17,6 +17,12 @@ node_modules/
 __pycache__/
 *.py[cod]
 *.log
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+*.db
+*.db-*
 
 # Generated scene, client indexes and local resource exports
 /public/data/

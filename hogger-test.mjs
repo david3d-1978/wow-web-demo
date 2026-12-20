@@ -67,7 +67,19 @@ try {
     await act();
     await page.reload();
     await wait(() => window.demo);
-    assert.equal(await page.evaluate(() => demo.animals.filter((a) => a.boss).length), 1);
+    assert.equal(await page.evaluate(() => demo.animals.filter((a) => a.boss).length), 0);
+    // Travel to Westbrook's riverbank with the real stream and spawn budget.
+    await page.evaluate(() => {
+      const site = demo.elwynn.targets('hogger')[0].position;
+      demo.human.mesh.position.set(site.x + 14, site.y, 0);
+    });
+    await wait(() => demo.animals.some((a) => a.kind === 'hogger' && a.level === 11), 60000);
+    await page.evaluate(() => {
+      const boss = demo.animals.find((a) => a.kind === 'hogger');
+      const p = demo.human.mesh.position.copy(boss.home);
+      p.x += 4;
+      p.z = demo.world.height(p.x, p.y);
+    });
     await row('marshal');
     await key('f');
     await wait(() => demo.animals.find((a) => a.boss)?.hostile, 18000);
@@ -97,6 +109,8 @@ try {
     );
     console.log('outcome', await check());
     assert.equal((await state()).journal.marshal.count, 1);
+    await key('Home');
+    await wait(() => demo.world.stream.ready(demo.human.mesh.position, 60), 60000);
     await talk('marshal');
     const before = await state();
     await page.evaluate(() => {

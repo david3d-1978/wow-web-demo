@@ -25,7 +25,85 @@
   height: 21px;
   border: 1px ridge #ba995e;
   border-radius: 3px;
-  background: url(/data/ui130914.webp) center/cover;
+  background: var(--coach, url(/data/ui130914.webp)) center/cover;
+}
+#hud:has(#castBar:not([hidden])) #notice {
+  bottom: 173px;
+}
+#castBar:not([hidden]) {
+  position: absolute;
+  bottom: calc(100% + 35px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: 242px;
+  height: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 8px;
+  background: #1d160fe8;
+  border: 2px ridge #d7b56c;
+  border-radius: 6px;
+  box-shadow:
+    0 0 0 2px #130b05,
+    0 3px 10px #000a;
+  color: #fff8d5;
+  text-shadow: 1px 1px 2px black;
+}
+#castBar img {
+  position: absolute;
+  right: calc(100% + 5px);
+  width: 32px;
+  height: 32px;
+  border: 2px ridge #c49d60;
+  border-radius: 6px;
+}
+#castBar i {
+  position: absolute;
+  inset: 1px;
+  transform-origin: left;
+  border-radius: 3px;
+  background: linear-gradient(#ffefb3, #c68619 45%, #835311);
+}
+#castBar.channel i {
+  background: linear-gradient(#beefff, #2888c5 45%, #173b71);
+}
+#castBar strong,
+#castBar time {
+  position: relative;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+#classBuffs:not([hidden]) {
+  position: absolute;
+  left: 14px;
+  top: 134px;
+  display: grid;
+  gap: 4px;
+  justify-items: start;
+}
+#mendPet {
+  position: absolute;
+  top: 166px;
+  left: 14px;
+  padding: 5px 9px 5px 30px;
+  pointer-events: auto;
+  border: 1px ridge #d9b477;
+  border-radius: 4px;
+  color: #c1ffaf;
+  background: #161512ed url(/data/mendPet.webp) no-repeat 4px center/20px;
+}
+#mendPet:disabled {
+  color: #ccc;
+  filter: grayscale(0.6);
+}
+#classBuffs span {
+  padding: 4px 8px 4px 27px;
+  background: #120f0de8 no-repeat 3px center/19px;
+  border: 1px solid #b6925e;
+  border-radius: 4px;
+  color: #bcf598;
+  font-size: 12px;
 }
 #findTrainer small {
   margin-left: auto;

@@ -49,6 +49,20 @@ try {
       }
     });
   };
+  // The hunting grounds are now outside town. Approach a live spawn
+  // before using the quest row to select it and fighting normally.
+  const hunt = async (kind) => {
+    await page.waitForFunction((k) => demo.animals.some((a) => a.kind === k && !a.dead), kind);
+    await page.evaluate((k) => {
+      const { animals, human, world } = demo;
+      const a = animals.find((a) => a.kind === k && !a.dead);
+      a.timer = 999;
+      a.dest = null;
+      const p = human.mesh.position.copy(a.mesh.position);
+      p.x += 2;
+      p.z = world.height(p.x, p.y);
+    }, kind);
+  };
   try {
     await page.goto('http://127.0.0.1:' + server.address().port + '/?test');
     await freeze();
@@ -69,6 +83,7 @@ try {
     assert(await page.locator('#questAction').isHidden());
     await key('Escape');
     for (let i = 0; i < 2; i++) {
+      await hunt('boar');
       await row('farmer');
       await key('1');
       await page.waitForFunction((i) => demo.equipment.state.journal.farmer.count > i, i, {
@@ -82,6 +97,7 @@ try {
       }
     }
     await wait(() => demo.quests.npcs[0].status === 'turnin');
+    await key('Home');
     await talk('farmer');
     await page.waitForTimeout(760);
     await shot('quest-turnin');
@@ -110,6 +126,7 @@ try {
     assert.equal((await snapshot())[0].captain.count, 0);
     console.log('delivery', await snapshot());
     for (let i = 0; i < 2; i++) {
+      await hunt('wolf');
       await row('captain');
       await key('1');
       await page.waitForFunction((i) => demo.equipment.state.journal.captain.count > i, i, {
@@ -117,6 +134,7 @@ try {
       });
       if (!i) await page.waitForFunction(() => demo.human.hp > 95, null, { timeout: 16000 });
     }
+    await key('Home');
     await talk('captain');
     await act();
     assert.deepEqual((await snapshot()).slice(1, 4), [60000, 3, 46]);

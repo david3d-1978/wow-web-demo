@@ -139,6 +139,7 @@ try {
     await flying(() => !demo.human.flying);
     await page.waitForTimeout(1150);
     await shot('flight-arrival');
+    await wait(() => demo.music.zone === 'stormwind' && demo.music.audio?.currentTime > 0);
     const city = await position();
     assert(Math.abs(city[2] - 54.6) < 0.3);
     assert.equal(await money(), 20000);
@@ -156,6 +157,7 @@ try {
     await flying(() => !demo.human.flying);
     await page.waitForTimeout(1150);
     await shot('flight-home');
+    await wait(() => demo.music.zone.startsWith('forest') && demo.music.audio?.currentTime > 0);
     assert.equal(await money(), 10000);
     assert(
       await page.evaluate(

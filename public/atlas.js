@@ -93,16 +93,28 @@ export function createAtlas({ human, world, quests, equipment, combat, closeOthe
   };
   function guideToPoint() {
     if (!waypoint) return;
-    const dx = waypoint.position.x - here().x,
-      dy = waypoint.position.y - here().y;
+    const { route } = waypoint;
+    if (route) {
+      // Ignore vertically overlapping passages. Rejoin the route after a detour.
+      for (let i = waypoint.step; i < route.length - 1; i++)
+        if (here().distanceToSquared(route[i]) < 3 ** 2) waypoint.step = i + 1;
+    }
+    const goal = route?.[waypoint.step] ?? waypoint.position;
+    const dx = goal.x - here().x,
+      dy = goal.y - here().y;
     const d = Math.hypot(dx, dy);
-    if (d < 18 || (waypoint.hunt && huntFinished(waypoint.hunt))) {
+    if (
+      (route ? waypoint.step === route.length - 1 && here().distanceTo(goal) < 4 : d < 18) ||
+      (waypoint.hunt && huntFinished(waypoint.hunt))
+    ) {
       guide.onclick();
       return;
     }
     const a = Math.atan2(dy, dx) - human.mesh.rotation.z;
     const arrow = '↑↖←↙↓↘→↗'[((Math.round((a * 4) / Math.PI) % 8) + 8) % 8];
-    const text = arrow + '　' + waypoint.label + '　' + Math.round(d) + ' 码　×';
+    const label =
+      route && waypoint.step > 0 ? (waypoint.step < 4 ? '矿洞坡道' : '金牙的巢穴') : waypoint.label;
+    const text = arrow + '　' + label + '　' + Math.round(d) + ' 码　×';
     if (guide.textContent !== text) guide.textContent = text;
     guide.hidden = false;
   }
@@ -273,7 +285,7 @@ export function createAtlas({ human, world, quests, equipment, combat, closeOthe
       const title = job.title;
       const quest = !!title && status !== 'finished';
       if (quest ? !$('mapJobs').checked : !$('mapPeople').checked) continue;
-      const progress = state.journal[kind]?.count ?? 0;
+      const progress = state.journal[job.kind]?.count ?? 0;
       const label = quest ? title : name;
       const text = quest
         ? statusNames[status] + ' · ' + name
@@ -304,7 +316,7 @@ export function createAtlas({ human, world, quests, equipment, combat, closeOthe
           key: kind + '-' + index,
           label: target.name,
           text: entry.text,
-          icon: job.set ? 'atlas-boss' : 'atlas-target',
+          icon: job.set || job.kind === 'goldtooth' ? 'atlas-boss' : 'atlas-target',
           status: 'target',
           parent: kind,
           quest: true,
@@ -320,10 +332,19 @@ export function createAtlas({ human, world, quests, equipment, combat, closeOthe
     return entry.targets?.slice().sort((a, b) => dist(a) - dist(b))[0] ?? entry;
   }
   function huntFinished(kind) {
-    return quests.west.directory.find((n) => n.kind === kind)?.status !== 'progress';
+    const entry =
+      quests.west.directory.find((n) => n.kind === kind) ??
+      quests.npcs.find((n) => n.job.kind === kind || n.kind === kind);
+    return entry?.status !== 'progress';
   }
   function setGuide(entry) {
-    waypoint = { label: entry.label, position: entry.position.clone(), hunt: entry.parent };
+    const route = entry.route;
+    let step = 0;
+    if (route && world.inCave) {
+      for (let i = 1; i < route.length; i++)
+        if (here().distanceToSquared(route[i]) < here().distanceToSquared(route[step])) step = i;
+    }
+    waypoint = { label: entry.label, position: entry.position.clone(), hunt: entry.parent, route, step };
     guideToPoint();
   }
   function focus(entry) {
@@ -336,7 +357,8 @@ export function createAtlas({ human, world, quests, equipment, combat, closeOthe
       return;
     }
     const map = entry.npc?.job.west || entry.region === 52 ? 52 : entry.npc?.job.city ? 84 : 37;
-    if (map === 52) setGuide(entry);
+    if (map === 52 || entry.npc?.job.farm || entry.npc?.job.collect || (map === 37 && entry.parent))
+      setGuide(entry);
     if (region !== map) show(map);
     following = false;
     const initialZoom = map === 84 ? 4 : 8;

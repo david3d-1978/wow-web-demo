@@ -114,6 +114,139 @@ try {
         () => demo.world.stream.active.size === 0 && demo.mine.active && !demo.mounts.current,
       ),
     );
+    assert(
+      await page.evaluate(() => {
+        const { mine, world } = demo;
+        return (
+          mine.events.gates.every(({ index, blocker, rig }) => {
+            if (rig.animation !== 147) return false;
+            const a = mine.route[index - 1].clone(),
+              b = mine.route[index];
+            const v = b.clone().sub(a).setZ(0);
+            a.z += 1;
+            return world.hit(a, v.clone().normalize(), v.length())?.object === blocker;
+          }) && !mine.encounters.find((e) => e.kind === 'sneed').actor
+        );
+      }),
+    );
+    // Compress wall time by running fixed-size frames between browser paints.
+    // Damage, rage, cooldowns, regeneration and mob movement use the game loop.
+    await page.evaluate(() => {
+      const nativeRAF = window.requestAnimationFrame.bind(window);
+      const render = demo.renderer.render.bind(demo.renderer);
+      let now = performance.now(),
+        sub = 0;
+      window.requestAnimationFrame = (cb) => {
+        if (cb.name !== 'frame' || !demo.mine.active) return nativeRAF(cb);
+        const run = () => {
+          const { combat, human } = demo;
+          if (combat.enemy && !human.lock && human.rage >= 15) {
+            const id = demo.animals.filter((a) => a.hostile).length > 1 ? 'thunder' : 'strike';
+            if (!combat.cooldowns[id]) combat.use({ id }, combat.enemy, true);
+          }
+          cb((now += 50));
+        };
+        sub = (sub + 1) % 10;
+        return sub ? queueMicrotask(run) : nativeRAF(run);
+      };
+      demo.renderer.render = (...args) => {
+        if (!sub || !demo.mine.active) render(...args);
+      };
+    });
+    const list = await page.evaluate(() =>
+      demo.mine.encounters.map(({ index, kind }) => ({ index, kind })),
+    );
+    for (const { index, kind } of list) {
+      if (index === 92) {
+        await page.evaluate(() => demo.human.mesh.position.copy(demo.mine.route[87]));
+        await wait(() => !document.querySelector('#mineUse').hidden);
+        await key('t');
+        assert(
+          await page.evaluate(
+            () => demo.mine.events.gates.at(-1).detach != null && !demo.mine.events.done.has('blast'),
+          ),
+        );
+        await page.evaluate(() =>
+          demo.human.mesh.position.copy(demo.mine.events.powder.mesh.position).setY(4954),
+        );
+        await wait(() => !document.querySelector('#mineUse').hidden);
+        await click('#mineUse', 'right');
+        await wait(() => demo.mine.events.done.has('powder'));
+        await page.evaluate(() => demo.human.mesh.position.copy(demo.mine.route[87]));
+        await wait(() => !document.querySelector('#mineUse').hidden);
+        await key('t');
+        await wait(() => demo.mine.events.done.has('blast') && !demo.mine.events.gates.at(-1).detach);
+        assert(await page.evaluate(() => demo.mine.encounters.find((e) => e.index === 92).actor.hostile));
+      }
+      if (kind !== 'sneed' && index !== 92)
+        await page.evaluate((i) => {
+          const { mine, human, world } = demo;
+          const dest = mine.encounters.find((e) => e.index === i).at,
+            prev = mine.route[i - 1];
+          const p = human.mesh.position.copy(dest).lerp(prev, Math.min(1, 2.4 / dest.distanceTo(prev)));
+          p.z = world.floor(p.x, p.y, p.z);
+        }, index);
+      const selector = { index, kind };
+      await page.waitForFunction(
+        ({ index, kind }) =>
+          demo.mine.encounters.find((e) => e.index === index && e.kind === kind).actor?.hostile,
+        selector,
+        { timeout: 6500 },
+      );
+      await page.evaluate(({ index, kind }) => {
+        window.current = demo.mine.encounters.find((e) => e.index === index && e.kind === kind);
+        demo.combat.attack(current.actor);
+      }, selector);
+      if (kind === 'smite') {
+        for (const phase of [1, 2]) {
+          await page.waitForFunction((n) => window.current.actor?.phase === n, phase, { timeout: 10000 });
+          assert.deepEqual(
+            await page.evaluate(() =>
+              window.current.actor.mounts.filter((m) => m.piece.visible).map((m) => m.item),
+            ),
+            phase === 1 ? ['axe', 'second'] : ['hammer'],
+          );
+          await shot('dm-smite' + phase);
+        }
+      }
+      if (index === 137) {
+        await wait(() => demo.mine.encounters.some((e) => e.summoned));
+        await shot('dm-edwin');
+      }
+      await wait(() => !demo.combat.alive || window.current.dead);
+      console.log(
+        index,
+        kind,
+        ...(await page.evaluate(() => [Math.ceil(demo.human.hp), demo.human.maxHp, demo.human.power])),
+      );
+      assert(await page.evaluate(() => demo.combat.alive));
+      if (kind === 'shredder') assert(await page.evaluate(() => !!demo.mine.events.gates[1].detach));
+      if (['ogre', 'sneed', 'gilnid'].includes(kind)) {
+        await page.waitForFunction((k) => !demo.mine.events.gates.find((g) => g.kind === k).detach, kind);
+      }
+      if (index !== 137) await wait(() => demo.human.hp >= demo.human.maxHp * 0.88 || demo.combat.inCombat);
+    }
+    await wait(() => demo.mine.cleared && !demo.combat.inCombat);
+    assert(
+      await page.evaluate(() => {
+        const { events } = demo.mine;
+        const loot = [...demo.equipment.pending].map((item) => item.id);
+        return (
+          [
+            'goldBuckler',
+            'buzzBlade',
+            'fleckGloves',
+            'smeltingPants',
+            'smiteHammer',
+            'tenderizer',
+            'defiasBelt',
+            'barb',
+          ].every((id) => loot.includes(id)) &&
+          events.gates.every((g) => !g.detach && g.rig.animation === (g.kind === 'blast' ? 150 : 148)) &&
+          demo.world.stream.instance.spells.blast.serial > 0
+        );
+      }),
+    );
     const walk = await page.evaluate(async () => {
       const { mine, human, world, combat, animals } = demo;
       const p = human.mesh.position;
@@ -125,6 +258,19 @@ try {
           steps = Math.ceil(Math.hypot(a.x - b.x, a.y - b.y) * 5);
         for (let j = 1; j <= steps; j++) path.push([i, a.clone().lerp(b, j / steps)]);
       }
+      // Check the detour into the gunpowder room, including the slope back.
+      const junction = route[83].clone().set(5035, 4974, -16);
+      const branch = [route[83], junction, mine.events.powder.mesh.position, junction, route[83]];
+      let side = branch[0].clone();
+      for (const dest of branch.slice(1)) {
+        const start = side.clone();
+        const n = Math.ceil(start.distanceTo(dest) * 5);
+        for (let j = 1; j <= n; j++) {
+          const to = start.clone().lerp(dest, j / n);
+          if (!world.move(side, to.x - side.x, to.y - side.y)) return ['powder room', side.toArray()];
+          side.z = world.floor(side.x, side.y, side.z);
+        }
+      }
       let q = route[0].clone();
       for (const [i, dest] of path) {
         if (!world.move(q, dest.x - q.x, dest.y - q.y)) return ['blocked', i, q.toArray()];
@@ -135,54 +281,6 @@ try {
     });
     console.log('Walk', walk);
     assert(walk[0] > 4000);
-    // Move between encounters only. Combat runs at normal speed with the
-    // level 9 quest gear, no forced hits or health changes.
-    for (const index of await page.evaluate(() => demo.mine.encounters.map((e) => e.index))) {
-      await page.evaluate((i) => {
-        const { mine, human } = demo;
-        const dest = mine.route[i],
-          prev = mine.route[i - 1];
-        const p = human.mesh.position.copy(dest).lerp(prev, Math.min(1, 3 / dest.distanceTo(prev)));
-        p.z = demo.world.floor(p.x, p.y, p.z);
-      }, index);
-      await page.waitForFunction(
-        (i) => demo.mine.encounters.find((e) => e.index === i).actor?.hostile,
-        index,
-        { timeout: 7000 },
-      );
-      await page.evaluate((i) => {
-        demo.combat.attack(demo.mine.encounters.find((e) => e.index === i).actor);
-        window.fight = setInterval(() => {
-          const { combat, human } = demo;
-          if (!combat.enemy || human.lock > 0 || !combat.alive) return;
-          const id = demo.animals.filter((a) => a.hostile).length > 1 ? 'thunder' : 'strike';
-          if (human.rage >= 15 && !combat.cooldowns[id]) combat.use({ id }, combat.enemy, true);
-        }, 140);
-      }, index);
-      if (index === 137) {
-        await wait(() => demo.mine.encounters.some((e) => e.summoned));
-        await shot('dm-edwin');
-      }
-      await page.waitForFunction(
-        (i) => !demo.combat.alive || demo.mine.encounters.find((e) => e.index === i).dead,
-        index,
-        { timeout: 55000 },
-      );
-      console.log(
-        index,
-        await page.evaluate(() => {
-          clearInterval(window.fight);
-          return [demo.human.hp, demo.human.maxHp, demo.human.power, demo.combat.alive];
-        }),
-      );
-      assert(await page.evaluate(() => demo.combat.alive));
-      if (index !== 137)
-        await page.waitForFunction(
-          (i) => demo.human.hp >= demo.human.maxHp * (i === 125 ? 1 : 0.6) || demo.combat.inCombat,
-          index,
-        );
-    }
-    await wait(() => demo.mine.cleared && !demo.combat.inCombat);
     await click('#mineExit');
     await wait(() => document.querySelector('#mineConfirm').open);
     await click('#mineStay');
@@ -192,11 +290,14 @@ try {
     assert(await page.evaluate(() => demo.equipment.state.bag.some((s) => s?.id === 'barb')));
     await shot('dm-victory');
     await click('#mineExit');
+    await click('#mineAbandon');
     await travel(() => !demo.mine.active && !demo.mine.loading && demo.mine.passage.shown);
     assert(
       await page.evaluate(
         () =>
           !demo.world.stream.instance &&
+          !demo.mine.events &&
+          !demo.combat.audio.buffers.hammer &&
           !demo.animals.some((a) => a.dungeon) &&
           !demo.combat.audio.buffers.edwinAggro &&
           demo.equipment.state.journal.stoutmantle.count === 1,

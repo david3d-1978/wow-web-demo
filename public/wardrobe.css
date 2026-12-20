@@ -1,0 +1,254 @@
+#mountJournal nav {
+  display: flex;
+  gap: 3px;
+  align-self: flex-end;
+  margin: 0 8px -1px;
+}
+#mountJournal nav button {
+  min-width: 76px;
+  padding: 8px 14px 10px;
+  font-size: 14px;
+  color: #d7c2a3;
+  background: linear-gradient(#38281a, #191412);
+  border-radius: 5px 5px 0 0;
+  border: 1px solid #755734;
+}
+#mountJournal nav button[aria-pressed='true'] {
+  background: linear-gradient(#8a321c, #4d1910);
+  color: #ffe68e;
+  border-color: #cca661;
+  box-shadow: inset 0 0 5px #240d09;
+}
+#mountJournal nav button:hover,
+#setTools button:hover {
+  filter: brightness(1.24);
+}
+#mountJournal.outfits {
+  width: 778px;
+  top: 47%;
+}
+#mountJournal.outfits .stableBody,
+#mountJournal:not(.outfits) #wardrobe {
+  display: none;
+}
+#wardrobe {
+  display: grid;
+  grid-template-columns: 234px minmax(0, 1fr);
+  gap: 10px;
+  text-shadow: 0 1px 3px #000;
+}
+#wardrobe aside,
+#wardrobe article {
+  background: #130f0df2;
+  border: 1px solid #88663c;
+  border-radius: 5px;
+  overflow: hidden;
+}
+#wardrobe aside {
+  padding: 0 6px 6px;
+}
+#setClass {
+  text-align: center;
+  font:
+    bold 16px/46px SimSun,
+    serif;
+  letter-spacing: 2px;
+}
+#setList {
+  display: grid;
+  gap: 5px;
+}
+#setList button {
+  display: grid;
+  grid-template-columns: 43px 1fr auto;
+  align-items: center;
+  gap: 8px;
+  text-align: left;
+  height: 78px;
+  padding: 6px 8px;
+  color: #f2debe;
+  background: linear-gradient(100deg, #423527, #251e19 70%, #1d1714);
+  border: 1px solid #57442d;
+  border-radius: 4px;
+}
+#setList button:hover {
+  border-color: #be9255;
+}
+#setList button[aria-pressed='true'] {
+  background: linear-gradient(105deg, #784516, #482b17 70%, #2d1f15);
+  border-color: #fdcb69;
+  box-shadow: inset 0 0 7px #ed9a1855;
+}
+#setList b {
+  display: grid;
+  place-items: center;
+  height: 46px;
+  font: bold 20px Georgia;
+  color: #ffe5a4;
+  background: radial-gradient(ellipse at top, #725339, #281d15 75%);
+  border: 2px ridge #b58f55;
+  border-radius: 5px 5px 45% 45%;
+  box-shadow:
+    0 2px 4px black,
+    inset 0 0 5px #170c08;
+}
+#setList strong {
+  font-size: 15px;
+  color: #ffdc90;
+}
+#setList small,
+#setList em {
+  display: block;
+  font:
+    12px/1.5 'Microsoft YaHei',
+    sans-serif;
+  color: #c5b399;
+}
+#setList small {
+  margin-top: 4px;
+}
+#setList .complete em,
+#setParts .owned span {
+  color: #81ec70;
+}
+#wardrobe article {
+  display: flex;
+  flex-direction: column;
+}
+#wardrobeStage {
+  position: relative;
+  background:
+    radial-gradient(ellipse at 50% 85%, #0505054d 0%, #100b0512 34%, #09070adc 92%),
+    url(/data/dressing.webp) center/cover;
+  box-shadow: inset 0 0 30px #0a0505;
+}
+#wardrobeStage #horseView {
+  height: 352px;
+}
+#setName,
+#setStatus,
+#setLoading {
+  pointer-events: none;
+  position: absolute;
+  left: 0;
+  right: 0;
+  text-align: center;
+}
+#setName,
+#setStatus {
+  left: 16px;
+  right: auto;
+  text-align: left;
+}
+#wardrobeStage::after {
+  content: '拖动旋转 · 滚轮缩放';
+  color: #f7dfb7;
+  position: absolute;
+  right: 14px;
+  top: 14px;
+  pointer-events: none;
+  font-size: 12px;
+}
+#setName {
+  margin: 0;
+  top: 10px;
+  font:
+    bold 21px SimSun,
+    serif;
+  color: #dda8ff;
+  letter-spacing: 2px;
+  text-shadow: 0 2px 4px black;
+}
+#setStatus {
+  top: 37px;
+  color: #ffe4a2;
+  font-size: 12px;
+}
+#setLoading {
+  top: 46%;
+  color: #fff2cb;
+  font-size: 14px;
+}
+#setTools {
+  position: absolute;
+  bottom: 9px;
+  left: 0;
+  right: 0;
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+  pointer-events: none;
+}
+#setTools button {
+  border-radius: 4px;
+  border: 1px solid #96734b;
+  padding: 4px 10px;
+  background: #17100cec;
+  color: #dbc4a0;
+}
+#setTools button[aria-pressed='true'] {
+  background: linear-gradient(#72471c, #3c250e);
+  border-color: #e4bb66;
+  color: #ffe494;
+}
+#setParts {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  border-block: 1px solid #775837;
+  padding: 9px 0;
+  background: linear-gradient(#3b2d20, #211a13);
+}
+#setParts button {
+  padding: 0;
+  font:
+    12px 'Microsoft YaHei',
+    sans-serif;
+  color: #c7b399;
+}
+#setParts img {
+  display: block;
+  width: 39px;
+  height: 39px;
+  border: 1px solid #927550;
+  border-radius: 4px;
+  margin: 0 auto 4px;
+}
+#setParts .slotIcon img {
+  filter: brightness(1.8) sepia(0.4);
+}
+#setParts button:not(.owned, .slotIcon) img {
+  filter: grayscale(0.5);
+}
+#setParts button[aria-pressed='true'] img,
+#setParts button:hover img,
+#setParts button:focus img {
+  border-color: #ffd76f;
+  box-shadow: 0 0 5px #ffc044;
+}
+#setParts .owned img {
+  border-color: #c785ed;
+}
+#setDetail {
+  font:
+    13px/33px 'Microsoft YaHei',
+    sans-serif;
+  text-align: center;
+  color: #e4ca9a;
+}
+@media (max-width: 810px), (max-height: 615px) {
+  #mountJournal.outfits {
+    transform: translate(-50%, -50%) scale(0.79);
+  }
+}
+@media (max-width: 640px), (max-height: 465px) {
+  #mountJournal.outfits {
+    transform: translate(-50%, -50%) scale(0.6);
+  }
+}
+@media (max-width: 485px) {
+  #mountJournal.outfits {
+    transform: translate(-50%, -50%) scale(0.46);
+  }
+}

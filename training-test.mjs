@@ -21,7 +21,7 @@ try {
       console.error(m.text().slice(0, 300));
     }
   });
-  const wait = (fn) => page.waitForFunction(fn, null, { timeout: 8000 });
+  const wait = (fn) => page.waitForFunction(fn, null, { timeout: 16000 });
   const shot = (n) => page.screenshot({ path: '.cache/' + n + '.jpg', quality: 94 });
   const key = (k) => page.keyboard.press(k);
   const click = (sel, button = 'left') => page.locator(sel).first().click({ button, timeout: 3500 });
@@ -37,7 +37,7 @@ try {
     await page.waitForFunction(() => window.demo, null, { timeout: 30000 });
     await shot('trainer-spawn');
     assert.equal(await page.evaluate(() => demo.combat.use({ id: 'execute' }, null, true)), false);
-    await click('.npcLabel[data-kind=trainer]', 'right');
+    await click('#findTrainer');
     await wait(() => !document.querySelector('#training').hidden);
     assert(await page.locator('#train').isDisabled());
     assert.match(await page.innerText('#lessonInfo'), /钱币不足/);

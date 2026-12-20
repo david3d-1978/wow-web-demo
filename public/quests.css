@@ -90,6 +90,23 @@
   margin: 0 0 7px;
   font-weight: 600;
 }
+#quest.mining article {
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #7a491e #daaf72;
+}
+#quest.mining #questText {
+  min-height: 70px;
+  line-height: 1.42;
+}
+#quest.mining #questGoal {
+  font-size: 14px;
+  margin-bottom: 1px;
+  white-space: pre-line;
+}
+#quest.mining #questTitle:after {
+  height: 12px;
+}
 .rewardItem {
   display: flex;
   align-items: center;
