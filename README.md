@@ -1,20 +1,43 @@
-# wow-web-demo · 闪金镇 Web 3D Demo
+# WoW Web Demo · 闪金镇与 CASC 资源浏览器
 
-在浏览器里创建角色，从闪金镇出发，穿过艾尔文森林，飞往暴风城，或经西部荒野挑战死亡矿井。游戏使用 Three.js、Node.js 和 Python 在本机运行。角色保存在本地服务器，场景和声音按需从已安装的客户端读取。
+同一个本地客户端，两种使用方式。想体验战斗、任务和飞行，可以从闪金镇出发，穿过艾尔文森林，前往暴风城或死亡矿井。想研究场景是怎样构成的，可以在资源浏览器里飞到一栋建筑，点选模型，再沿材质引用找到它使用的贴图。
 
-[快速开始](#快速开始) · [按键与玩法](#玩法) · [角色与存档](docs/characters.md) · [开发历程](docs/development-history.md) · [本地构建和检查](#本地构建和检查)
+**两个应用可分别安装，也可同时运行。** 请自备完整的《魔兽世界》正式服客户端。下载包提供应用源码和安装脚本，运行时直接从本机 CASC 按需读取模型、地图、贴图和声音。
+
+## 下载
+
+| 应用 | 独立下载 | Windows 启动 | 本机入口 |
+| --- | --- | --- | --- |
+| **闪金镇游戏** · 创建角色、战斗、任务、装备、坐骑和单人副本 | [wow-game.zip](https://github.com/david3d-1978/wow-web-demo/releases/latest/download/wow-game.zip) | `Play.cmd` | [5188](http://127.0.0.1:5188/) |
+| **WoW 资源浏览器** · 按名称或 ID 检索、预览模型与动画、试听声音、浏览地图 | [wow-asset-browser.zip](https://github.com/david3d-1978/wow-web-demo/releases/latest/download/wow-asset-browser.zip) | `Browse.cmd` | [5189](http://127.0.0.1:5189/) |
+
+[发行说明与 SHA-256 校验值](https://github.com/david3d-1978/wow-web-demo/releases/latest) · [游戏操作](#玩法) · [资源浏览器指南](docs/asset-browser.md) · [角色与存档](docs/characters.md) · [项目开发历程](docs/development-history.md) · [资源浏览器开发历程](docs/asset-browser-history.md)
 
 ## 快速开始
 
-这是非官方单人演示，仓库只提供源码和文档。请自备完整安装的《魔兽世界》简体中文正式服客户端。已验证 Windows、Node.js 24（含 npm）、Python 3.12、Chrome 和国服正式服 12.1.7.71423。其他构建的文件编号或格式可能变化，未验证怀旧服、测试服或其他语言客户端。
+1. 安装 **Node.js 24（含 npm）和 Python 3.12**，确认终端可执行 `node`、`npm` 和 `python`。建议使用 Chrome。
+2. 下载上表中需要的 ZIP，完整解压到可写目录。如果两个都下载，请分别解压到不同目录。
+3. 在解压目录中双击 `Setup.cmd`。首次安装需要联网下载软件依赖。按提示输入包含 `.build.info` 和 `Data` 的游戏安装目录，或其下的 `_retail_` 目录。
+4. 双击对应的 `Play.cmd` 或 `Browse.cmd`。每个独立包也支持在解压目录运行 `npm start`。保留服务窗口，按 Ctrl+C 结束。
 
-1. 下载源码并解压到可写目录。安装 Node.js 和 Python，确保终端可以执行 `node`、`npm` 和 `python`。
-2. 首次双击 `Setup.cmd`。脚本会联网安装软件依赖，将 Python 依赖隔离在本项目的 `.venv`。提示输入路径时，粘贴包含 `.build.info` 和 `Data` 的游戏安装目录，或它下面的 `_retail_` 目录，按回车。
-3. 看到检查成功后双击 `Play.cmd`。也可以直接双击 `Play.cmd`，缺少初始配置时会进入安装流程。浏览器未自动打开时访问 [闪金镇](http://127.0.0.1:5188/)。保留服务窗口，按 Ctrl+C 结束。
+**首次打开资源浏览器**可以输入 `512303` 查看火鹰的羽翼、粒子和飘带，或打开[闪金镇地块](http://127.0.0.1:5189/#777833)查看旅店。按文件编号预览无需名称表。要按路径搜索更多资源，请参考[配置可选名称表](docs/asset-browser.md#安装与名称索引)。
 
-游戏客户端可以保持关闭。**无需提前导出整个客户端**。脚本在内存中转换角色和两个起始地块验证可用性。游戏运行时按需读取本机资源，地图、模型、贴图和声音不另存到项目目录。配置通过后仅将路径保存到 Git 忽略的 `wow.local.txt`。移动游戏目录后执行 `npm run configure` 即可重新设置。
+**从旧版游戏升级**时先关闭原来的游戏服务，再在新目录中配置并启动。使用同一 Windows 账户即可继续读取 `%LOCALAPPDATA%\GoldshireDemo\characters.sqlite` 中的角色。备份时请先停服，再复制整个 `GoldshireDemo` 目录。资源浏览器不访问角色库。
 
-请仅分享源码，勿提交本机配置、游戏数据、缓存或账号文件。项目不连接游戏服务器，不需要输入战网账号或密码。游戏名称、商标及客户端资源归各自权利人所有。
+已验证 Windows、Chrome 和简体中文正式服 12.1.7.71423。其他客户端版本的文件编号或格式可能不同。运行时游戏客户端可以保持关闭。项目不连接游戏服务器，无需输入战网账号或密码。安装路径保存在本机 `wow.local.txt`，也可通过 `WOW_HOME` 指定。移动客户端后执行 `npm run configure` 重新设置。
+
+## 两个应用，共用一个引擎
+
+从完整仓库开发时，在仓库根目录运行一次 `Setup.cmd`，两个应用共用依赖和客户端路径。GitHub 自动提供的 Source code 压缩包包含完整仓库。单独运行某个应用时，可直接选用上方对应的独立 ZIP。
+
+| 应用 | 仓库目录 | 从仓库根目录启动 | 单独生成 ZIP |
+| --- | --- | --- | --- |
+| 闪金镇游戏 | [apps/game](apps/game) | `npm start` 或 `npm run game` | `npm run pack:game` |
+| WoW 资源浏览器 | [apps/asset-browser](apps/asset-browser) | `npm run browser` | `npm run pack:browser` |
+
+[共用引擎](engine)负责 CASC 读取、文件解析、地块加载和 WebGL 渲染。`npm run pack:all` 将两个独立源码包写入 `dist/`。详见[项目架构与回归测试](docs/architecture.md)和[本地构建和检查](#本地构建和检查)。
+
+本项目为非官方演示。游戏名称、商标及客户端资源归各自权利人所有。请仅分享项目源码与文档，勿提交游戏资源、角色存档、缓存、账号文件或本机配置。
 
 ## 创建角色与探索
 
@@ -26,7 +49,7 @@
 | 矿洞与任务 | [金牙与波尼斯的项链](docs/kobold-mines.md) · [西部荒野](docs/westfall.md) · [死亡矿井](docs/deadmines.md) |
 | 城市、地图与旅行 | [暴风城](docs/stormwind.md) · [世界地图](docs/world-map.md) · [坐骑](docs/mounts-and-streaming.md) · [航线](docs/flight.md) · [自由飞行](docs/free-flight.md) |
 | 天空、灯光和声音 | [昼夜与天气](docs/environment.md) · [区域音乐](docs/music.md) |
-| 资源与性能 | [CASC 与内存预算](docs/resources.md) · [按资源编号定位文件](docs/asset-lookup.md) |
+| 资源与性能 | [独立 Web 资源浏览器](docs/asset-browser.md)（`npm run browser`） · [生物贴图检查报告](docs/creature-audit.md) · [CASC 与内存预算](docs/resources.md) · [按资源编号定位文件](docs/asset-lookup.md) |
 
 ## 玩法
 
@@ -155,7 +178,7 @@
 
 每项委托可以领取一次奖励。背包没空位时任务保留在可交付状态，腾出空位后再交即可。击杀也会得到经验。首级升级需要 100 经验，此后每级所需经验增加 50 点。升级回满生命，生命上限增加 12，攻击力增加 2，护甲增加 3。任务、经验和等级使用同一份本地服务器存档，兼容此前的装备存档。
 
-`public/quests.js` 定义任务、NPC 行为、追踪和奖励。客户端提供 NPC 模型、独立的说话与手势动画、问候语音、任务标记、羊皮纸、窗口边框、任务按钮、升级光效和音效。委托人姓名、位置、剧情、数值、界面布局及音效搭配为 Demo 设计。
+`apps/game/public/quests.js` 定义任务、NPC 行为、追踪和奖励。客户端提供 NPC 模型、独立的说话与手势动画、问候语音、任务标记、羊皮纸、窗口边框、任务按钮、升级光效和音效。委托人姓名、位置、剧情、数值、界面布局及音效搭配为 Demo 设计。
 
 ### 坐骑和东路试骑
 
@@ -196,7 +219,7 @@
 
 可以跨系加点。按 C 查看属性，按 P 查看技能说明。天赋技能会自动放入第一个空位，动作栏在 6 级时扩展到 13 格。向训练师凯恩支付 1 金可重置全部三系，确认后返还所有已投入的点数并移除天赋技能。普通技能、已学习的等级和它们的按键位置都保留。
 
-天赋树使用本地客户端的 WarriorArms、WarriorFury、WarriorProtection 背景、图标、箭头、等级边框和界面音效。三项主动技能使用对应的战士 M2 特效与现有角色的近战动画，盾牌猛击搭配盾击音效。天赋路线、数值和重置费用为 Demo 配置，详见 `public/talent-data.js` 和 `public/talents.js`。
+天赋树使用本地客户端的 WarriorArms、WarriorFury、WarriorProtection 背景、图标、箭头、等级边框和界面音效。三项主动技能使用对应的战士 M2 特效与现有角色的近战动画，盾牌猛击搭配盾击音效。天赋路线、数值和重置费用为 Demo 配置，详见 `apps/game/public/talent-data.js` 和 `apps/game/public/talents.js`。
 
 ### 商人和交易
 
@@ -218,7 +241,7 @@
 
 武器商和护甲商的修理页可修理单件或一叠同耐久装备。“全部修理”包括已穿戴和背包内的受损装备，费用按物品品质、损失耐久度和数量计算。换装、出售、购回、刷新均保留耐久度。旧存档中的装备按满耐久初始化。
 
-商人模型、界面底图、图标、中文语音、进食动作和交易音效取自本地客户端。修理使用客户端锻造完成音效。商品搭配、价格、消耗品作用、耐久规则和交易逻辑由 Demo 定义，见 `equipment.py`、`public/trade.js` 和 `public/inventory.js`。
+商人模型、界面底图、图标、中文语音、进食动作和交易音效取自本地客户端。修理使用客户端锻造完成音效。商品搭配、价格、消耗品作用、耐久规则和交易逻辑由 Demo 定义，见 `engine/assets/equipment.py`、`apps/game/public/trade.js` 和 `apps/game/public/inventory.js`。
 
 ### 装备与拾取
 
@@ -236,7 +259,7 @@
 
 装备改变生命上限、攻击力和护甲。换装保留当前生命百分比，护甲减伤比例为护甲除以护甲加 250 的和。空手时普攻改为徒手，英勇打击需要主手剑，盾牌格挡需要副手盾。角色装备、背包物品、金钱和击杀计数自动保存到本机 SQLite 数据库。刷新会重置战斗和未拾取的掉落。
 
-`equipment.py` 配置装备模型、贴图、图标、音效及演示属性。`public/inventory.js` 处理穿戴、拖放、拾取、存档和角色预览。客户端资源包括人类试衣间背景、背包底图、部位图标和金币图集。面板布局、中文名称、图标搭配、物品数值和掉落规则由 Demo 定义。
+`engine/assets/equipment.py` 配置装备模型、贴图、图标、音效及演示属性。`apps/game/public/inventory.js` 处理穿戴、拖放、拾取、存档和角色预览。客户端资源包括人类试衣间背景、背包底图、部位图标和金币图集。面板布局、中文名称、图标搭配、物品数值和掉落规则由 Demo 定义。
 
 ### 战斗
 
@@ -253,7 +276,7 @@
 
 移动或右键拖动会接管走位。进入近战距离、面向目标且中间没有遮挡时，角色会继续挥剑。按 Esc 取消攻击后，已经受伤的动物仍会追击。离开其活动区或长时间无法接近时，动物会脱战回家。黄色数字是打出的伤害，红色数字是受到的伤害，感叹号表示暴击。
 
-玩家脱战 4 秒后开始回血。阵亡后等待 6 秒回镇口，生物死亡后等待 9 秒回出生点，随后播放起身动作。由于这些模型没有单独的起身序列，复活时倒放死亡片段。战斗数值、技能时序与特效搭配由 Demo 配置，见 `public/combat.js` 和 `public/warrior.js`。
+玩家脱战 4 秒后开始回血。阵亡后等待 6 秒回镇口，生物死亡后等待 9 秒回出生点，随后播放起身动作。由于这些模型没有单独的起身序列，复活时倒放死亡片段。战斗数值、技能时序与特效搭配由 Demo 配置，见 `apps/game/public/combat.js` 和 `apps/game/public/warrior.js`。
 
 ### 装备与技能资源
 
@@ -268,6 +291,8 @@ HumanMale 左臂盾牌和右手剑使用 M2 挂点 0 和 1。装备模型 FileDa
 建筑读取 MOHD 环境色、MOCV 顶点光照和出入口过渡，室内陈设读取 MODD 颜色。局部光源取自 WMO 的 MOLT 与场景 M2 的灯光轨道。旅店没有独立的 MOLT 记录，因此根据烛台和吊灯的挂载位置补充暖光。场景同时使用离镜头最近的四盏局部灯，烛光强度与闪烁幅度为演示配置。
 
 街边灯笼、铁匠铺风箱、鸟、蝴蝶等场景 M2 使用原模型的骨骼轨道和循环时间。WMO 建筑外壳为静态几何，旅店烛台、吊灯和铁匠铺烟囱等动态部分来自建筑挂载的 M2。进入旅店可以看烛火，抬头朝铁匠铺屋顶看可以看到烟。粒子系统读取模型中的发射位置、速度、寿命、重力、阻力、图集、颜色、尺寸与透明度曲线，用 WebGL 批量绘制面向镜头的粒子。
+
+场景 M2、生物、人物装备和坐骑与独立模型预览共用分层材质、透明遮罩、UV 动画、粒子拖尾和飘带。游戏按距离、装备可见性与地块预算更新特效。实现与实测见[游戏与资源浏览器的 M2 渲染](docs/game-m2.md)。
 
 ## 本地构建和检查
 
@@ -286,6 +311,7 @@ npm start
 - `npm run test:config` 可在没有客户端、未安装 Python 三方依赖的情况下测试路径识别和配置保护。其余带游戏场景的测试需要本地客户端，浏览器测试需要安装 Chrome。
 - 服务端按字节计量的 LRU 默认上限为 320 MiB。可在启动前设置 `$env:WOW_CACHE_MB = "256"`。内存索引、转换过程、浏览器和显存另计。[本地统计](http://127.0.0.1:5188/data/stats.json)显示实时缓存占用及淘汰次数。
 - `npm run assets` 仅在内存中验证场景转换，`npm run test:assets` 检查 LRU 淘汰、并发合并、暴风城往返和无资源文件写入。
+- `npm run test:m2` 用火鹰、霍格和千金马检查游戏中的分层材质、UV 动画、挂点特效、拖尾重置和反复加载回收。`npm run test:browser` 验证独立资源浏览器。
 - `npm test` 串行运行浏览器测试和缓存检查。在临时端口上使用隔离存档，截图保存在被 Git 忽略的 `.cache/`。也可按功能分组运行。
   - `npm run test:smoke` 检查启动、选敌、移动、骨骼动作和碰撞。
   - `npm run test:profiles` 检查角色存档、捏脸、职业装备和套装藏品。
@@ -303,16 +329,16 @@ npm start
 - `npm run test:free-flight` 检查 8 级任务、藏品与快捷栏、飞行控制、连续跨区、远景回收和西部荒野存档。
 - `npm run test:wmo` 在浏览器检查旅店斜撑和横梁的材质，并将固定机位截图保存到 `.cache/inn-exterior.png` 和 `.cache/inn-beams.png`。不透明 WMO 材质会使用 BLP 中透明度为零的像素颜色，请求时单独编码为无损 RGB 贴图，避免与需要透明通道的模型共用缓存。
 - 同一项 WMO 测试也检查暴风城的扩展材质编号、双层纹理和墙面细节，生成 `.cache/stormwind-gate.jpg` 和 `.cache/stormwind-tunnel.jpg`。
-- `python verify_materials.py` 从本机游戏数据重新读取 BLP，核对贴图、透明度、反射遮罩及各类 M2 的材质引用。`npm run test:wmo` 还检查室内光照并输出 `.cache/inn-hall.png` 和 `.cache/inn-tavern.png`。
+- `python -m tools.verify_materials` 从本机游戏数据重新读取 BLP，核对贴图、透明度、反射遮罩及各类 M2 的材质引用。`npm run test:wmo` 还检查室内光照并输出 `.cache/inn-hall.png` 和 `.cache/inn-tavern.png`。
 - `npm run test:frost` 使用独立测试角色模拟升到 5 级和前两次击杀，最后一匹狼通过战斗击败。检查任务存档、满包交付、剑的挂点、挥击粒子和卸装清理。测试截图位于 `.cache/frost-*.jpg`。
 - `npm run test:might` 检查八件装备的提示框、穿脱、格挡、受击怒气、破甲与威胁值、损坏和修理。
 - `npm run test:mounts` 检查藏品、7 级任务、骑乘穿越旧地图边界、满包领取、快捷栏与战斗下马。
 - `npm run test:stream` 检查相邻地块高度、预加载、移动限制、资源回收、慢请求时回镇和重复访问。
 - `npm run test:atlas` 检查世界地图、坐标、方向、目标定位、区域切换、缩放平移、探索升级和旧存档。
 - `npm run test:hogger` 载入没有护腕栏的独立测试存档，模拟升至 6 级，以初始剑盾击败霍格，并验证背包空位不足时不发部分奖励、套装换装、耐久度、任务交付和刷新后的存档。
-- `casc.py` 读取本地 CASC 索引、BLTE、encoding 和 TSFM v2 root。在内存中解析文件位置，关闭服务后释放。
-- `prepare.py` 按 FileDataID 读取 WDT、ADT、WMO、M2、SKIN 和 BLP。参考了 WebWowViewerCpp 中的文件结构、物件放置矩阵和骨骼关键帧处理。文件名映射参考 [wowdev 社区列表](https://github.com/wowdev/wow-listfile)，运行时无需下载列表。
-- `public/world.js` 使用 Three.js 渲染地表纹理混合、实例化物件和蒙皮模型。`public/game.js` 管理第三人称镜头、输入、行走状态和动物行为。
+- `engine/casc/archive.py` 读取本地 CASC 索引、BLTE、encoding 和 TSFM v2 root。在内存中解析文件位置，关闭服务后释放。
+- `engine/assets/prepare.py` 按 FileDataID 读取 WDT、ADT、WMO、M2、SKIN 和 BLP。参考了 WebWowViewerCpp 中的文件结构、物件放置矩阵和骨骼关键帧处理。文件名映射参考 [wowdev 社区列表](https://github.com/wowdev/wow-listfile)，运行时无需下载列表。
+- `engine/rendering/renderer.js` 使用 Three.js 渲染地表纹理混合、实例化物件和蒙皮模型。`apps/game/public/game.js` 管理第三人称镜头、输入、行走状态和动物行为。
 - 服务只监听本机。游戏数据接口使用 `Cache-Control: no-store`，不会向项目写入游戏资源。角色存档由本机服务器管理，测试截图仍可输出到 `.cache/`。
 
 ## 范围

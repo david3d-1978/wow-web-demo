@@ -1,8 +1,8 @@
-# 闪金镇 Web 3D Demo 开发历程
+# 闪金镇 Web 3D Demo 与 WoW 资源浏览器开发历程
 
-更新于 2026-12-20。以下按需求提出和功能落地的先后回顾。早期版本曾导出资源，现行版本采用[本机 CASC 直读](resources.md)。首次配置请参阅[快速开始](../README.md#快速开始)。
+更新于 2026-12-21。以下按需求提出和功能落地的先后回顾。早期版本曾导出资源，现行版本采用[本机 CASC 直读](resources.md)。首次配置请参阅[快速开始](../README.md#快速开始)。
 
-想直接体验请看 [操作和任务说明](../README.md#玩法)。从源码恢复环境请看 [本地构建和检查](../README.md#本地构建和检查)。
+追溯模型、地图和特效的演进请看 [WoW 资源浏览器开发历程](asset-browser-history.md)。想直接体验请看 [操作和任务说明](../README.md#玩法)。从源码恢复环境请看 [本地构建和检查](../README.md#本地构建和检查)。
 
 ## 一、从地块到可玩的战士
 
@@ -10,19 +10,19 @@
 
 第一版选取艾尔文森林的 `Azeroth_31_49` 地块，向东补入相邻地块的四列地形块。以游戏坐标 (-9460, 60, 55) 为原点，Z 轴向上。人类男性角色从旅店外出发，周围有森林狼、野猪、鹿、兔和绵羊。
 
-参考 WebWowViewerCpp 的文件结构、物件放置和骨骼动画处理，把工作分为本地转换和浏览器渲染两步。[casc.py](../casc.py) 从本机客户端按 FileDataID 读取资源，[prepare.py](../prepare.py) 将地形、建筑、模型、贴图和动画转换到 `public/data/`。[world.js](../public/world.js) 用 Three.js 绘制场景，[game.js](../public/game.js) 处理第三人称镜头、移动、跳跃和动物巡游。
+参考 WebWowViewerCpp 的文件结构、物件放置和骨骼动画处理，把工作分为本地转换和浏览器渲染两步。[archive.py](../engine/casc/archive.py) 从本机客户端按 FileDataID 读取资源，[prepare.py](../engine/assets/prepare.py) 将地形、建筑、模型、贴图和动画转换到 `public/data/`。[world.js](../apps/game/public/world.js) 用 Three.js 绘制场景，[game.js](../apps/game/public/game.js) 处理第三人称镜头、移动、跳跃和动物巡游。
 
 ### 02　让生物追击和反击
 
 加入点击选中、右键接近与自动攻击。玩家和生物都有生命、攻击间隔和受击反馈。生物追击过远或无法接近时会脱战回家。玩家阵亡后回镇口，生物在出生点复活。缺少独立起身动画的模型倒放死亡片段。
 
-同时补上场景动态效果。WMO 负责建筑外壳，灯笼、烛台和烟囱等动态部件来自场景或建筑挂载的 M2。粒子发射器的速度、寿命、重力、颜色与大小曲线由 [effects.js](../public/effects.js) 等模块用于实时绘制。
+同时补上场景动态效果。WMO 负责建筑外壳，灯笼、烛台和烟囱等动态部件来自场景或建筑挂载的 M2。粒子发射器的速度、寿命、重力、颜色与大小曲线由 [effects.js](../engine/animation/effects.js) 等模块用于实时绘制。
 
 ### 03　剑盾、怒气与动作栏
 
 把盾牌和单手剑绑定到 HumanMale 的 0、1 号挂点，衔接握持、挥击、格挡和盾击动作。普通攻击和受击积攒怒气，玩家可以冲锋接敌、用英勇打击消耗怒气、用雷霆一击减速，或举盾格挡正面攻击。动作栏显示怒气需求和冷却时间。
 
-[combat.js](../public/combat.js) 负责距离、朝向、视线、命中时机和伤害结算，[warrior.js](../public/warrior.js) 管理技能定义、动作栏和音频播放。
+[combat.js](../apps/game/public/combat.js) 负责距离、朝向、视线、命中时机和伤害结算，[warrior.js](../apps/game/public/warrior.js) 管理技能定义、动作栏和音频播放。
 
 ## 二、从一次战斗到持续成长
 
@@ -30,23 +30,23 @@
 
 击杀后可以从尸体或地面标记拾取钱币和装备。按 B 打开 16 格背包，按 C 查看可旋转的人物预览。换装同时改变角色外观、生命上限、攻击力和护甲，并保留当前生命比例。背包已满时可以先取钱，再腾出空间回来取物。
 
-[equipment.py](../equipment.py) 维护物品和外观资源的对应关系，[inventory.js](../public/inventory.js) 管理穿脱、拾取和存档。此后任务、交易、技能和天赋沿用浏览器同一份 `goldshire.equipment.v1` 存档。
+[equipment.py](../engine/assets/equipment.py) 维护物品和外观资源的对应关系，[inventory.js](../apps/game/public/inventory.js) 管理穿脱、拾取和存档。此后任务、交易、技能和天赋沿用浏览器同一份 `goldshire.equipment.v1` 存档。
 
 ### 05　任务、经验和升级
 
-农夫奥伦、卫队长布兰特和商人莉娅提供野猪、森林狼与送信任务。NPC 头顶标记和右侧追踪栏显示不同进度。击杀任务只统计接取后的目标，交付时获得经验、钱币和装备。升级提高基础属性并回满生命。[quests.js](../public/quests.js) 后续也负责按等级开放新委托。
+农夫奥伦、卫队长布兰特和商人莉娅提供野猪、森林狼与送信任务。NPC 头顶标记和右侧追踪栏显示不同进度。击杀任务只统计接取后的目标，交付时获得经验、钱币和装备。升级提高基础属性并回满生命。[quests.js](../apps/game/public/quests.js) 后续也负责按等级开放新委托。
 
 ### 06　商人、消耗品和耐久度
 
-武器商和护甲商提供买卖与修理，旅店老板出售食物和药水。三位商人共享最近八件售出物品的购回记录。食物需要脱战站定，药水可在战斗中使用并共享冷却。装备损坏后保留外观，单件属性失效，损坏的剑盾会限制相应技能。交易和修理逻辑集中在 [trade.js](../public/trade.js)。
+武器商和护甲商提供买卖与修理，旅店老板出售食物和药水。三位商人共享最近八件售出物品的购回记录。食物需要脱战站定，药水可在战斗中使用并共享冷却。装备损坏后保留外观，单件属性失效，损坏的剑盾会限制相应技能。交易和修理逻辑集中在 [trade.js](../apps/game/public/trade.js)。
 
 ### 07　训练师与技能书
 
-战士训练师凯恩提供技能学习与升阶。撕裂引入持续伤害，战斗怒吼提供限时增益，压制需要闪躲或格挡创造机会，斩杀要求目标生命不高于 20%。按 P 可把已学技能拖到动作栏，换位或移出后保留布局。课程和技能书见 [training.js](../public/training.js)。
+战士训练师凯恩提供技能学习与升阶。撕裂引入持续伤害，战斗怒吼提供限时增益，压制需要闪躲或格挡创造机会，斩杀要求目标生命不高于 20%。按 P 可把已学技能拖到动作栏，换位或移出后保留布局。课程和技能书见 [training.js](../apps/game/public/training.js)。
 
 ### 08　武器、狂怒和防护天赋
 
-按 N 可查看三系路线，预览加点、撤回并应用。角色从 1 级开始获得点数，三系分别解锁致死打击、嗜血和盾牌猛击。在凯恩处付费重置会返还点数、移除天赋技能，并保留普通技能的等级和按键。节点与加成见 [talent-data.js](../public/talent-data.js)，面板和重置流程见 [talents.js](../public/talents.js)。
+按 N 可查看三系路线，预览加点、撤回并应用。角色从 1 级开始获得点数，三系分别解锁致死打击、嗜血和盾牌猛击。在凯恩处付费重置会返还点数、移除天赋技能，并保留普通技能的等级和按键。节点与加成见 [talent-data.js](../apps/game/public/talent-data.js)，面板和重置流程见 [talents.js](../apps/game/public/talents.js)。
 
 ## 三、从画面问题到交互修正
 
@@ -54,11 +54,11 @@
 
 旅店外墙的斜撑和横梁一度出现大块杂色。检查发现，部分 BLP 像素的 Alpha 为零，但 RGB 仍保存了不透明材质需要的木纹。转换时按材质用途分别缓存无损 RGB 与带透明度的贴图，避免两种材质误用同一份结果。
 
-[wmo-test.mjs](../wmo-test.mjs) 在浏览器中读取旅店实际绑定的纹理，核对两个已知像素的颜色，并从固定机位输出外墙和室内截图。这样可以在后续改动后直接复查最初的问题。
+[wmo-test.mjs](../tests/wmo-test.mjs) 在浏览器中读取旅店实际绑定的纹理，核对两个已知像素的颜色，并从固定机位输出外墙和室内截图。这样可以在后续改动后直接复查最初的问题。
 
 ### 10　扩展到 M2、旅店光照和武器粒子
 
-将检查范围扩展到场景物件、角色、装备和技能。部分武器用 Alpha 控制反射强度，树叶需要镂空，粒子需要透明混合。[materials.js](../public/materials.js) 按材质处理混合、剔除和深度测试，[verify_materials.py](../verify_materials.py) 从客户端原图核对导出颜色、透明度和反射遮罩。
+将检查范围扩展到场景物件、角色、装备和技能。部分武器用 Alpha 控制反射强度，树叶需要镂空，粒子需要透明混合。[materials.js](../engine/rendering/materials.js) 按材质处理混合、剔除和深度测试，[verify_materials.py](../tools/verify_materials.py) 从客户端原图核对导出颜色、透明度和反射遮罩。
 
 旅店读取建筑环境色、顶点光照和室内陈设颜色。由于该建筑没有独立的 MOLT 灯光记录，补充了烛台与吊灯位置的暖光，场景同时使用离镜头最近的四盏局部灯。环境反射和多纹理叠加仍使用近似算法。
 
@@ -66,7 +66,7 @@
 
 ### 11　修正 Tab 选敌方向
 
-左键环顾时，镜头朝向和人物朝向可能不同。改用人物朝向筛选前方左右各 45°、45 码内可见且可攻击的生物，再按距离排序。首次按 Tab 选择最近目标，1.5 秒内连按循环，明显转身或暂停后重新选最近目标。回归用例见 [targeting-test.mjs](../targeting-test.mjs)。
+左键环顾时，镜头朝向和人物朝向可能不同。改用人物朝向筛选前方左右各 45°、45 码内可见且可攻击的生物，再按距离排序。首次按 Tab 选择最近目标，1.5 秒内连按循环，明显转身或暂停后重新选最近目标。回归用例见 [targeting-test.mjs](../tests/targeting-test.mjs)。
 
 ## 四、从首领奖励到套装玩法
 
@@ -78,7 +78,7 @@
 
 ### 13　让套装改变实际战斗
 
-[might.js](../public/might.js) 定义三档加成。装备和背包提示框列出全部八件、已穿戴件数、损坏情况以及各档是否激活。损坏的套装部件仍计入件数，格挡需要完好的盾牌。
+[might.js](../apps/game/public/might.js) 定义三档加成。装备和背包提示框列出全部八件、已穿戴件数、损坏情况以及各档是否激活。损坏的套装部件仍计入件数，格挡需要完好的盾牌。
 
 | 穿戴件数 | 战斗变化 | 验证重点 |
 | --- | --- | --- |
@@ -162,19 +162,34 @@
 
 [区域音乐](music.md)与[天气](environment.md)使用角色所在区域、室内外状态和本地时间。修正地下碰撞后，法戈第和玉石矿洞加入[矿工、巡逻兵和金牙任务链](kobold-mines.md)。藏品窗口增加 [T1–T5 试穿](wardrobe.md)，动态加载对应体型的头盔、肩甲与粒子，试穿不会修改已穿戴的装备。
 
+## 六、从资源查询脚本到两个独立应用
+
+### 28　WoW 资源浏览器的演进
+
+2026 年 12 月 20 日，原先用于查询 FileDataID 和归档位置的脚本有了独立网页。最早可以从闪金镇地块的对象记录找到旅店，再沿建筑材质表打开地板贴图。加入地图飞行和模型拾取后，用户可以直接点击眼前的建筑，从场景进入预览，再回到原来的视角。
+
+模型预览陆续暴露出三类问题。机械侏儒和真银野猪推动了 [DB2 换肤与同族 UV 匹配](creature-audit.md)。死亡骑士坐骑缺少蹄光、奥术泰坦的烟雾过曝，推动了[粒子与飘带检查](creature-effects.md)。火鹰的翼焰和余烬拖尾则引出了[多层材质、遮罩和 UV 动画检查](creature-layers.md)。三轮扫描覆盖同一批 4,291 个模型文件，修复随后应用到[游戏场景和试衣间](game-m2.md)。
+
+[阅读资源浏览器完整开发历程](asset-browser-history.md)，可按阶段查看开发提交、模型编号、修复前后的数据和复查方法。
+
+### 29　一个仓库维护两个应用
+
+游戏和资源浏览器分别迁入 `apps/game/` 与 `apps/asset-browser/`。两端从 `engine/` 使用相同的 CASC、缓存实现、资源转换和渲染模块。角色数据库和启动端口保持原位。新增独立打包、隔离安装和旧存档回归检查，见[项目架构](architecture.md)。
+
 ## 版本管理与复查
 
 版本库保留转换脚本、浏览器源码、启动脚本、依赖清单与锁文件、测试和文档。游戏客户端留在安装目录，测试截图、依赖和本地路径配置不入库。新检出目录请先按[快速开始](../README.md#快速开始)完成配置。角色数据库位于项目外，Git 不会备份它。
 
 | 复查范围 | 入口 |
 | --- | --- |
+| 资源浏览器、共享 M2 渲染与独立打包 | `npm run test:browser`、`npm run test:m2`、`npm run test:packages` |
 | 角色管理、存档、外观、职业装备和套装藏品 | `npm run test:profiles` |
 | 法师与弓箭手 | `npm run test:ranged` |
 | 区域音乐、昼夜、天气和洞穴 | `npm run test:music`、`npm run test:environment` |
 | 地下矿工和项链任务链 | `npm run test:kobold` |
-| 首次加载、移动、战斗和剑盾技能 | `node smoke.mjs`、`npm run test:combat`、`npm run test:warrior` |
+| 首次加载、移动、战斗和剑盾技能 | `node tests/smoke.mjs`、`npm run test:combat`、`npm run test:warrior` |
 | 装备、任务、商店与成长 | `npm run test:inventory`、`npm run test:quests`、`npm run test:trade`、`npm run test:training`、`npm run test:talents` |
-| 贴图、室内光照、武器粒子与选敌 | `python verify_materials.py`、`npm run test:wmo`、`npm run test:frost`、`npm run test:targeting` |
+| 贴图、室内光照、武器粒子与选敌 | `python -m tools.verify_materials`、`npm run test:wmo`、`npm run test:frost`、`npm run test:targeting` |
 | 首领战、整套交付与三档效果 | `npm run test:hogger`、`npm run test:might` |
 | 骑乘、坐骑奖励、地图切换与回收 | `npm run test:mounts`、`npm run test:stream` |
 | 大地图、任务标记、探索经验与存档 | `npm run test:atlas` |

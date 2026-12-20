@@ -16,7 +16,7 @@
 
 ## 实现与验证
 
-- `prepare.py` 只在世界清单提供曲目 ID，在 WMO 室内组附加旅店标记。`asset_worker.py` 限定可读取的曲目，按需从 CASC 读取，复用内存 LRU。音频不写入项目，HTTP 响应使用 `no-store`。
-- `public/world.js` 复用碰撞网格检测脚下的旅店地面。`public/music.js` 优先识别副本和地下通道，再检查旅店和地块区域。空中飞行跳过旅店判定。地块未就绪时保留当前曲目。
+- `apps/game/content.py` 只在世界清单提供曲目 ID，在 WMO 室内组附加旅店标记。`apps/game/asset_worker.py` 限定可读取的曲目，按需从 CASC 读取，复用内存 LRU。音频不写入项目，HTTP 响应使用 `no-store`。
+- `apps/game/public/world.js` 复用碰撞网格检测脚下的旅店地面。`apps/game/public/music.js` 优先识别副本和地下通道，再检查旅店和地块区域。空中飞行跳过旅店判定。地块未就绪时保留当前曲目。
 - 每 250 毫秒检查一次，跨区稳定至少 500 毫秒后切换。新曲开始播放后用 1.8 秒交叉淡化，最多保留两路音乐。缺失曲目跳过并限制重试频率。
-- 在项目根目录运行 `node music-test.mjs`。测试使用临时端口，检查昼夜、室内、飞越、入城、自然换曲、离开酒馆、矿道及开关和音量恢复。运行 `node asset-test.mjs` 检查地块缓存与释放，运行 `node flight-test.mjs` 检查航线。
+- 在项目根目录运行 `node tests/music-test.mjs`。测试使用临时端口，检查昼夜、室内、飞越、入城、自然换曲、离开酒馆、矿道及开关和音量恢复。运行 `node tests/asset-test.mjs` 检查地块缓存与释放，运行 `node tests/flight-test.mjs` 检查航线。

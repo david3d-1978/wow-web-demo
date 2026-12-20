@@ -19,7 +19,7 @@
 
 ## 洞内布置与资源
 
-[矿洞居民](../public/kobolds.js)按实际 WMO 楼层手工放置，共 27 个候选点。
+[矿洞居民](../apps/game/public/kobolds.js)按实际 WMO 楼层手工放置，共 27 个候选点。
 
 - 法戈第矿洞设有 15 个点位，包括上下层的 5–6 级矿工、两条巡逻路线和 8 级精英金牙。沿木坡道进入长廊，追踪「金牙」可按分段箭头前进。首领每第三击蓄力，可举盾或退开。
 - 玉石矿洞设有 12 个点位，包括 7–8 级掘地工、三条巡逻路线和 9 级精英玉石矿洞地占师。此精英为 Demo 的额外挑战。
@@ -30,5 +30,5 @@
 
 靠近候选点 72 码时按需请求 `kobolds.json` 与 `kobolds.bin`，沿用服务端 LRU 和浏览器共享贴图池。进入洞穴才创建 48 码内的角色，每 160 毫秒最多两个。超过 64 码移除个体，超过 100 码、起飞或进入副本时释放专用模型包和音效。不永久提取游戏资源。
 
-- `node kobold-test.mjs` 在临时端口检查任务等级、四步对话、重新载入、金牙战斗与右键拾取、地表隔离、巡逻、玉石矿洞精英及资源释放。测试提高角色攻击力以缩短战斗，普通收集材料通过测试战利品检查计数上限和满包重试。
-- `node environment-test.mjs` 检查[矿洞通行、地下读档和环境音](environment.md)。`node quest-test.mjs`、`node warrior-test.mjs`、`node atlas-test.mjs`、`node asset-test.mjs` 覆盖原有任务、战斗、世界地图和资源缓存。
+- `node tests/kobold-test.mjs` 在临时端口检查任务等级、四步对话、重新载入、金牙战斗与右键拾取、地表隔离、巡逻、玉石矿洞精英及资源释放。测试提高角色攻击力以缩短战斗，普通收集材料通过测试战利品检查计数上限和满包重试。
+- `node tests/environment-test.mjs` 检查[矿洞通行、地下读档和环境音](environment.md)。`node tests/quest-test.mjs`、`node tests/warrior-test.mjs`、`node tests/atlas-test.mjs`、`node tests/asset-test.mjs` 覆盖原有任务、战斗、世界地图和资源缓存。

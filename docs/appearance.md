@@ -21,14 +21,14 @@
 
 ## 存档兼容
 
-[角色服务](../character-store.mjs)在创建时校验种族、性别和各项下标，写入现有 SQLite 数据的 `data.appearance`。新角色的 `look` 包含 `skin`、`face`、`hair`、`color`、`feature` 五个从零开始的下标。常规保存沿用服务器上的外观，旧客户端上传的游戏进度不会清空它。
+[角色服务](../apps/game/character-store.mjs)在创建时校验种族、性别和各项下标，写入现有 SQLite 数据的 `data.appearance`。新角色的 `look` 包含 `skin`、`face`、`hair`、`color`、`feature` 五个从零开始的下标。常规保存沿用服务器上的外观，旧客户端上传的游戏进度不会清空它。
 
 没有 `appearance` 的早期角色继续显示为人类男性。已有种族和性别但没有 `look` 的人类、血精灵继续使用原来的模型与贴图。无需重建角色或批量修改旧数据库。新增外观时应在原有选项之后追加，避免改变旧下标的含义。
 
 ## 资源与测试
 
-[外观目录](../appearances.json)记录本机文件 ID 和用于界面的近似色值。[资源转换](../prepare.py)按种族与性别解析 SDR 模型、相应头盔、骨架及动画，合成皮肤和脸部图层。暗夜精灵男性眼光贴图 120792 缺失时回退到同族的 120591。武器、肩甲和衣物沿用世界资源。图标、音乐、音效和模型均从本机 CASC 读取。
+[外观目录](../engine/assets/appearances.json)记录本机文件 ID 和用于界面的近似色值。[资源转换](../engine/assets/prepare.py)按种族与性别解析 SDR 模型、相应头盔、骨架及动画，合成皮肤和脸部图层。暗夜精灵男性眼光贴图 120792 缺失时回退到同族的 120591。武器、肩甲和衣物沿用世界资源。图标、音乐、音效和模型均从本机 CASC 读取。
 
-[选角界面](../public/characters.js)保留最近两套预览，快速切换会取消过期请求。进入世界后，装备窗口复用选定角色的外观资源。服务端沿用按字节计量的 LRU 内存缓存，资源不写入角色库或项目目录。
+[选角界面](../apps/game/public/characters.js)保留最近两套预览，快速切换会取消过期请求。进入世界后，装备窗口复用选定角色的外观资源。服务端沿用按字节计量的 LRU 内存缓存，资源不写入角色库或项目目录。
 
-运行 `node appearance-test.mjs` 验证十二套模型和外观控制、音频播放、快速切换、输入校验、旧存档保护、装备预览和重新登录。测试使用临时端口和内存数据库，截图保存在已忽略的 `.cache`。另可运行 `node characters-test.mjs`、`node class-gear-test.mjs` 和 `node character-store-test.mjs` 验证角色管理、职业装备和跨浏览器存档。
+运行 `node tests/appearance-test.mjs` 验证十二套模型和外观控制、音频播放、快速切换、输入校验、旧存档保护、装备预览和重新登录。测试使用临时端口和内存数据库，截图保存在已忽略的 `.cache`。另可运行 `node tests/characters-test.mjs`、`node tests/class-gear-test.mjs` 和 `node tests/character-store-test.mjs` 验证角色管理、职业装备和跨浏览器存档。

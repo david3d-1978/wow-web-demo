@@ -26,6 +26,8 @@ __pycache__/
 
 # Generated scene, client indexes and local resource exports
 /public/data/
+/apps/game/public/data/
+/dist/
 community-listfile.csv
 listfile.csv.gz
 *.idx

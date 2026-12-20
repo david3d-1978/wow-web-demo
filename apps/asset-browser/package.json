@@ -1,0 +1,9 @@
+{
+  "name": "wow-asset-browser",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node ../../python.mjs -m apps.asset-browser",
+    "pack": "node ../../python.mjs -m tools.package asset-browser"
+  }
+}

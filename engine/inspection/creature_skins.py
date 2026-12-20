@@ -1,0 +1,103 @@
+"""Read the public WDC5 display and model rows from the installed client."""
+
+from functools import lru_cache
+import struct
+import sys
+
+from engine.casc.archive import index, read_pos
+
+
+def rows(fid, layout, columns):
+    """Decode only the requested integer and palette fields of fixed-size rows.
+
+    Each field is (column index, storage mode, array length). Check the layout
+    before using column numbers. Keep copy IDs because displays can refer to
+    CreatureModelData copies as well as primary rows.
+    """
+    data = read_pos(index.locate(fid), public_prefix=True)
+    header = struct.unpack_from("<17I", data, 136)
+    stride, sections = header[2], header[16]
+    if data[:4] != b"WDC5" or header[5] != layout or header[9] & 1 or not sections:
+        raise ValueError(f"Unsupported WDC5 layout for {fid}")
+    meta = 204 + sections * 40 + 4 * header[1]
+    palette = meta + header[13]
+    fields = []
+    for j in range(header[13] // 24):
+        bit, width, size, mode, _, _, length = struct.unpack_from(
+            "<HH5I", data, meta + 24 * j
+        )
+        if j in columns:
+            if (mode, length) != columns[j] or not width or bit + width > stride * 8:
+                raise ValueError(f"Unexpected field {fid}:{j}")
+            values = None
+            if mode in (3, 4):
+                fmt = "<%dI" % (length or 1)
+                values = list(struct.iter_unpack(fmt, data[palette : palette + size]))
+            fields.append((bit, (1 << width) - 1, values))
+        if mode in (3, 4):
+            palette += size
+    if len(fields) != len(columns) or palette != meta + header[13] + header[15]:
+        raise ValueError("Incomplete DB2 metadata")
+    originals = {}
+    copies = []
+    for section in range(sections):
+        key, start, count, strings, _, id_size, _, _, ncopy = struct.unpack_from(
+            "<Q8I", data, 204 + 40 * section
+        )
+        if key:
+            continue
+        ids = start + stride * count + strings
+        end = ids + id_size + 8 * ncopy
+        if end > len(data) or id_size not in (0, count * 4):
+            raise ValueError("Incomplete public DB2 section")
+        for i in range(count):
+            offset = start + i * stride
+            word = int.from_bytes(data[offset : offset + stride], "little")
+            row = []
+            if id_size:
+                row.append(struct.unpack_from("<I", data, ids + i * 4)[0])
+            for bit, mask, values in fields:
+                v = (word >> bit) & mask
+                if values is None:
+                    row.append(v)
+                else:
+                    row.extend(values[v])
+            if ncopy:
+                originals[row[0]] = row[1:]
+            yield row
+        copies.extend(struct.iter_unpack("<II", data[ids + id_size : end]))
+    for new, old in copies:
+        yield [new, *originals[old]]
+
+
+def models():
+    # CreatureModelData.ID -> FileDataID
+    return rows(1365368, 0x0F5449F8, {2: (3, 0)})
+
+
+def displays():
+    # CreatureDisplayInfo.ID, ModelID, TextureVariationFileDataID[4]
+    return rows(1108759, 0x7275F5F6, {0: (5, 0), 1: (1, 0), 27: (4, 4)})
+
+
+@lru_cache(maxsize=1)
+def display_index():
+    """Collapse displays with the same texture tuple before caching."""
+    result = {}
+    try:
+        files = dict(models())
+        for display, model, *textures in displays():
+            fid = files.get(model)
+            if fid and any(textures):
+                result.setdefault(fid, {}).setdefault(tuple(textures), (display, model))
+    except (
+        KeyError,
+        ValueError,
+        IndexError,
+        OSError,
+        struct.error,
+        NotImplementedError,
+    ) as e:
+        print("Creature DB2 unavailable:", e, file=sys.stderr)
+        return {}
+    return result

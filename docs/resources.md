@@ -18,12 +18,12 @@ npm start
 
 ## 请求流程
 
-1. [casc.py](../casc.py) 只读客户端自带的索引和归档。保留 zhCN 的 FileDataID、内容键、编码页和归档位置。按需查找目标记录，逐块解压 BLTE。派生索引不写入项目。
-2. [server.mjs](../server.mjs) 仅监听本机。静态代码由 Node 提供，`/data/` 是虚拟接口。资源由[子进程管道](../asset-worker.mjs)传输，按 HTTP 背压分段写入，没有磁盘回退。响应发送 `Cache-Control: no-store`。中途取消仍会读完当前数据帧，保持下一条响应边界正确。
-3. [asset_worker.py](../asset_worker.py) 在一个常驻 Python 进程中处理请求。Node 允许最多 64 个在途请求，Python 使用六个线程。场景包构建串行，贴图可并行。只提供 WDT 中的地块、场景已声明的材质和已知 UI 资源。
-4. [prepare.py](../prepare.py) 把同一地块的 JSON、二进制和小地图作为一个缓存项。共享角色、技能、音频和基础 UI 组成另一个缓存项。独立贴图与世界地图各自按需生成。同键请求共享转换结果。每次命中移到最近使用端，插入前从另一端淘汰到足够容纳新数据。单项超过上限时直接传输，不挤走已有条目。
-5. [blp.py](../blp.py) 批量解码 BLP2 的调色板和 DXT1/3/5 像素，区分透明度、纯 RGB 和反射遮罩。密集地块的新贴图优先解码原生较小层级，再按 256 像素最长边限制大小。浏览器仍按地块和引用计数释放 GPU 资源。
-6. [atlas.py](../atlas.py) 在请求时拼接中文世界地图。服务不会创建 `public/data/` 或在 `.cache/` 留下游戏文件。[角色存档](characters.md)保存在本机服务器的 SQLite 数据库中，独立于游戏资源缓存。测试截图是独立的调试输出。
+1. [archive.py](../engine/casc/archive.py) 只读客户端自带的索引和归档。保留 zhCN 的 FileDataID、内容键、编码页和归档位置。按需查找目标记录，逐块解压 BLTE。派生索引不写入项目。
+2. [server.mjs](../apps/game/server.mjs) 仅监听本机。静态代码由 Node 提供，`/data/` 是虚拟接口。资源由[子进程管道](../apps/game/asset-worker.mjs)传输，按 HTTP 背压分段写入，没有磁盘回退。响应发送 `Cache-Control: no-store`。中途取消仍会读完当前数据帧，保持下一条响应边界正确。
+3. [asset_worker.py](../apps/game/asset_worker.py) 在一个常驻 Python 进程中处理请求。Node 允许最多 64 个在途请求，Python 使用六个线程。场景包构建串行，贴图可并行。只提供 WDT 中的地块、场景已声明的材质和已知 UI 资源。
+4. [content.py](../apps/game/content.py) 把同一地块的 JSON、二进制和小地图作为一个缓存项。共享角色、技能、音频和基础 UI 组成另一个缓存项。独立贴图与世界地图各自按需生成。同键请求共享转换结果。每次命中移到最近使用端，插入前从另一端淘汰到足够容纳新数据。单项超过上限时直接传输，不挤走已有条目。
+5. [blp.py](../engine/formats/blp.py) 批量解码 BLP2 的调色板和 DXT1/3/5 像素，区分透明度、纯 RGB 和反射遮罩。密集地块的新贴图优先解码原生较小层级，再按 256 像素最长边限制大小。浏览器仍按地块和引用计数释放 GPU 资源。
+6. [atlas.py](../engine/formats/atlas.py) 在请求时拼接中文世界地图。服务不会创建 `public/data/` 或在 `.cache/` 留下游戏文件。[角色存档](characters.md)保存在本机服务器的 SQLite 数据库中，独立于游戏资源缓存。测试截图是独立的调试输出。
 
 ## 本机测量与复查
 
@@ -38,7 +38,7 @@ npm start
 
 默认预算在此路线未发生淘汰，回访运河没有新增未命中。独立的内存索引约 183.4 MiB。将预算调至 96 MiB 重测同一路线可触发淘汰和再次转换。冷启动、转换速度和内存随客户端版本及硬件变化。
 
-- `python -B -m unittest test_cache` 检查按字节淘汰、最近访问次序、并发合并、错误重试和大对象处理。
-- `node asset-test.mjs` 检查浏览器实际往返、资源响应头、缓存预算和项目资源目录是否变化。
-- `python -B verify_materials.py` 比对共享包及起始两个地块的原始 BLP 和内存编码结果。
+- `python -B -m unittest tests.test_cache` 检查按字节淘汰、最近访问次序、并发合并、错误重试和大对象处理。
+- `node tests/asset-test.mjs` 检查浏览器实际往返、资源响应头、缓存预算和项目资源目录是否变化。
+- `python -B -m tools.verify_materials` 比对共享包及起始两个地块的原始 BLP 和内存编码结果。
 - `npm run assets` 和 `python -B prepare.py --tile 30 48` 可单独检查转换，退出后释放结果。

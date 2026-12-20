@@ -1,0 +1,9 @@
+{
+  "name": "wow-game",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs",
+    "pack": "node ../../python.mjs -m tools.package game"
+  }
+}

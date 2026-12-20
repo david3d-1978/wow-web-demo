@@ -1,0 +1,9 @@
+[
+  "engine/animation/effects.js",
+  "engine/animation/model-effects.js",
+  "engine/rendering/horizon.js",
+  "engine/rendering/m2-layers.js",
+  "engine/rendering/materials.js",
+  "engine/rendering/renderer.js",
+  "engine/rendering/stream.js"
+]

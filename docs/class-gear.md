@@ -39,6 +39,6 @@
 
 ## 资源和回归
 
-[资源转换](../prepare.py)在内存中读取本机 CASC，支持内嵌骨架和独立 SKEL、AFSB 动画数据。按角色挂点装配武器、肩甲和对应体型的头盔，长袍切换裙摆几何。预览复用已加载的角色，进入世界时释放未选中的模型。角色存档只记录种族、性别、[外观选项](appearance.md)和装备等游戏数据，不保存模型文件。
+[资源转换](../engine/assets/prepare.py)在内存中读取本机 CASC，支持内嵌骨架和独立 SKEL、AFSB 动画数据。按角色挂点装配武器、肩甲和对应体型的头盔，长袍切换裙摆几何。预览复用已加载的角色，进入世界时释放未选中的模型。角色存档只记录种族、性别、[外观选项](appearance.md)和装备等游戏数据，不保存模型文件。
 
-运行 `node class-gear-test.mjs` 检查四种角色、商店、穿戴、任务奖励与补领、套装阈值、技能伤害、战狼、掉落及重进游戏。测试使用临时端口和内存数据库。另用 `node might-test.mjs` 验证战士套装，用 `node character-store-test.mjs` 检查跨浏览器存档和导入兼容。
+运行 `node tests/class-gear-test.mjs` 检查四种角色、商店、穿戴、任务奖励与补领、套装阈值、技能伤害、战狼、掉落及重进游戏。测试使用临时端口和内存数据库。另用 `node tests/might-test.mjs` 验证战士套装，用 `node tests/character-store-test.mjs` 检查跨浏览器存档和导入兼容。
