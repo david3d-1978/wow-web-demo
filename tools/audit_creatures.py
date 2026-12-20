@@ -14,7 +14,7 @@ from engine.inspection.creature_match import mesh_info, folders, READ_ERRORS
 from engine.inspection.creature_skins import models, displays, display_index
 
 from engine.formats.blp import decode_blp
-from engine.casc.archive import read
+from engine.casc.archive import EncryptedResource, read
 
 
 def check_bindings(fid, skins, secondary):
@@ -53,7 +53,7 @@ def check_blp(fid):
     except KeyError:
         return "absent"
     except READ_ERRORS as e:
-        return "encrypted" if "Unsupported BLTE" in str(e) else type(e).__name__
+        return "encrypted" if isinstance(e, EncryptedResource) else type(e).__name__
 
 
 def verify(ids):
@@ -129,7 +129,7 @@ def inventory(db):
             )
         except READ_ERRORS as e:
             item["error"] = (
-                "加密块" if "Unsupported BLTE b'E" in str(e) else type(e).__name__
+                "加密块" if isinstance(e, EncryptedResource) else type(e).__name__
             )
             item["source"] = "无法读取"
         return item

@@ -5,7 +5,7 @@ import { horses, collected, speedText } from './mount-data.js';
 import { piloting } from './piloting.js';
 import { wardrobe } from './wardrobe.js';
 
-function showcase(world) {
+function showcase(actor) {
   const canvas = $('horseView'),
     renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: true });
   renderer.setSize(850, 606, false);
@@ -40,9 +40,11 @@ function showcase(world) {
     }
   };
   canvas.onlostpointercapture = () => (start = null);
-  function render(id, dt) {
+  function render(mount, dt) {
+    const { id } = mount;
     if (!models.has(id)) {
-      const horse = world.actor(id);
+      const horse = actor(mount);
+      horse.mesh.scale.setScalar(mount.previewScale ?? mount.scale ?? 1);
       scene.add(horse.mesh);
       models.set(id, horse);
     }
@@ -53,10 +55,10 @@ function showcase(world) {
       if (hide) horse.updateGear(0, camera);
     }
     const horse = models.get(id);
-    const flying = id === 'gryphon';
+    const flying = !!mount.airSpeed;
     camera.position.set(flying ? 13.6 : 6.65, 0, flying ? 3.5 : 2.24);
-    camera.lookAt(0, 0, flying ? 2.3 : 1.39);
-    if (flying) horse.play(229);
+    camera.lookAt(0, 0, mount.previewHeight ?? (flying ? 2.3 : 1.39));
+    if (flying) horse.play(mount.flight?.[0] ?? 229);
     shadow.rotation.z = horse.mesh.rotation.z = angle;
     horse.mixer.update(dt);
     horse.updateGear(dt, camera);
@@ -78,6 +80,35 @@ export function createMounts({ human, world, combat, equipment, notice, grounded
     step = 0,
     hoof = 0;
   const herd = new Map();
+  const catalog = horses.filter((h) => !h.personal || collected(state, h.id));
+  // Rare mounts have a separate pack. The preview and rider share textures and
+  // geometry but keep their own poses. Don't load it until selected or summoned.
+  const packs = new Map();
+  const pending = new Map();
+  let intent = 0;
+  function actor(h) {
+    return (packs.get(h.id) ?? world).actor(h.id);
+  }
+  function prepare(h) {
+    if (!pending.has(h.id)) {
+      pending.set(
+        h.id,
+        world
+          .openPopulation(h.id)
+          .then((pack) => {
+            packs.set(h.id, pack);
+            return true;
+          })
+          .catch((error) => {
+            console.warn('坐骑读取失败', error);
+            notice('坐骑读取失败，请重新选择');
+            return false;
+          })
+          .finally(() => pending.delete(h.id)),
+      );
+    }
+    return pending.get(h.id);
+  }
   const sets = wardrobe(world, human, equipment, audio);
   const pilot = piloting({ human, world, combat, notice });
   // Keep the player's origin at ground level for collisions and targeting.
@@ -88,12 +119,12 @@ export function createMounts({ human, world, combat, equipment, notice, grounded
   const seat = new T.Vector3();
   function draw() {
     if (panel.hidden || sets.active) return;
-    const owned = horses.filter((h) => collected(state, h.id));
-    $('mountCount').textContent = '已收集　' + owned.length + ' / ' + horses.length;
+    const owned = catalog.filter((h) => collected(state, h.id));
+    $('mountCount').textContent = '已收集　' + owned.length + ' / ' + catalog.length;
     $('allMounts').setAttribute('aria-pressed', !ownedOnly);
     $('ownedMounts').setAttribute('aria-pressed', ownedOnly);
     list.replaceChildren();
-    for (const h of ownedOnly ? owned : horses) {
+    for (const h of ownedOnly ? owned : catalog) {
       const unlocked = collected(state, h.id);
       const row = document.createElement('button');
       row.dataset.mount = h.id;
@@ -113,7 +144,13 @@ export function createMounts({ human, world, combat, equipment, notice, grounded
         '</small></span>';
       if (unlocked) bar.bindDrag(row, h.id);
       row.onclick = () => {
+        intent++;
         selected = h;
+        if (h.personal && !packs.has(h.id)) {
+          prepare(h).then(() => {
+            if (selected === h) draw();
+          });
+        }
         draw();
       };
       list.append(row);
@@ -128,7 +165,9 @@ export function createMounts({ human, world, combat, equipment, notice, grounded
         ? '正在骑乘'
         : '已收集 · 可拖入动作栏'
       : '尚未收集';
-    $('summonHorse').disabled = !available;
+    const loading = pending.has(selected.id);
+    if (loading) $('horseState').textContent = '正在读取坐骑…';
+    $('summonHorse').disabled = !available || loading;
     $('summonHorse').textContent = !available
       ? '未收集'
       : current === selected
@@ -141,6 +180,7 @@ export function createMounts({ human, world, combat, equipment, notice, grounded
   }
   function close() {
     if (panel.hidden) return false;
+    intent++;
     sets.close();
     panel.hidden = true;
     button.setAttribute('aria-expanded', 'false');
@@ -153,7 +193,7 @@ export function createMounts({ human, world, combat, equipment, notice, grounded
     $('hud').hidden = false;
     panel.hidden = false;
     button.setAttribute('aria-expanded', 'true');
-    preview ??= showcase(world);
+    preview ??= showcase(actor);
     if (current) selected = current;
     switchTab(false);
     audio.play('bookOpen');
@@ -199,6 +239,7 @@ export function createMounts({ human, world, combat, equipment, notice, grounded
   }
   human.dismount = dismount;
   function use(id) {
+    const request = ++intent;
     if (world.inHideout && !current) return notice('矿道中不能骑乘');
     if (world.stream.instance) return notice('死亡矿井内不能骑乘');
     const h = horses.find((item) => item.id === id);
@@ -222,16 +263,23 @@ export function createMounts({ human, world, combat, equipment, notice, grounded
       notice('请站在地面上召唤坐骑');
       return;
     }
+    if (h.personal && !packs.has(h.id)) {
+      notice('正在读取坐骑…');
+      prepare(h).then((ok) => {
+        if (ok && intent === request && !human.flying) use(id);
+      });
+      return;
+    }
     const p = human.mesh.position;
     if (world.hit(p.clone().setZ(p.z + 1), new T.Vector3(0, 0, 1), 2.6)) {
       notice('这里空间不足，无法骑乘');
       return;
     }
     dismount();
-    if (!herd.has(id)) herd.set(id, world.actor(id));
+    if (!herd.has(id)) herd.set(id, actor(h));
     const horse = herd.get(id);
     horse.mesh.visible = true;
-    horse.mesh.scale.setScalar(h.airSpeed ? 1 : 0.88);
+    horse.mesh.scale.setScalar(h.scale ?? (h.airSpeed ? 1 : 0.88));
     current = selected = h;
     human.mount = h;
     human.meal = null;
@@ -249,7 +297,7 @@ export function createMounts({ human, world, combat, equipment, notice, grounded
   function update(dt, base) {
     if (!panel.hidden) {
       if (sets.active) sets.update(dt);
-      else preview.render(selected.id, dt);
+      else if (!selected.personal || packs.has(selected.id)) preview.render(selected, dt);
     }
     if (!current) return;
     if (!combat.alive || combat.inCombat) {

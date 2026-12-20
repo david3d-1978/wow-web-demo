@@ -7,7 +7,7 @@ from engine.assets import prepare as p
 from engine.inspection.asset_catalog import Catalog, ROOT, available, locate
 from engine.inspection.asset_preview import model_data
 from tools.audit_creatures import verify
-from engine.casc.archive import read, chunks
+from engine.casc.archive import EncryptedResource, read, chunks
 from engine.inspection.creature_match import READ_ERRORS, folders
 from engine.inspection.creature_skins import display_index
 from engine.formats.m2_layers import BASE_MASK, layout
@@ -222,7 +222,7 @@ def run():
         except READ_ERRORS as e:
             status = (
                 "加密"
-                if "Unsupported BLTE" in str(e)
+                if isinstance(e, EncryptedResource)
                 else "空模型"
                 if "没有可绘制" in str(e)
                 else type(e).__name__

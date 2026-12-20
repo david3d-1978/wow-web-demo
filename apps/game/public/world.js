@@ -1,6 +1,7 @@
 import * as T from '/three/three.module.js';
 import { localLights } from '/engine/rendering/materials.js';
 import { meshEffects, effectPool } from '/engine/animation/model-effects.js';
+import { streamWarmup } from './preload.js';
 import { horizon } from '/engine/rendering/horizon.js';
 import { avatarKey, lookKey } from './classes.js';
 import { streaming, texturePool, request, north, west } from '/engine/rendering/stream.js';
@@ -131,20 +132,22 @@ function collisions(stream) {
   return { register, hit, floor, move, height, stream, innAt, shelter };
 }
 
-export async function loadWorld(scene, progress) {
+export async function loadWorld(scene, progress, renderer, camera) {
   const [d, buf] = await Promise.all([
     request('/data/world.json', 'json'),
     request('/data/world.bin', 'arrayBuffer'),
   ]);
   const pool = texturePool();
+  const preload = streamWarmup(renderer, camera, scene);
   const { maps } = await pool.acquire(d.textures, (n) => progress(0.32 * n));
   const { createRig, bytes, geometry: commonGeometry } = assetPack(scene, d, buf, maps);
   const lights = localLights(scene),
     stream = streaming(scene, d, pool, buildTile),
     world = collisions(stream);
+  world.warmFrame = preload.frame;
   world.horizon = horizon(scene, stream, new Set(d.tiles.map((t) => t.join(','))));
   const solid = new T.MeshBasicMaterial({ side: T.DoubleSide });
-  async function buildTile(tile, d, buf, maps) {
+  async function buildTile(tile, d, buf, maps, signal, focus) {
     const scene = tile.group;
     const { geometry, createRig, bytes, f32, u16, materials } = assetPack(scene, d, buf, maps);
     const cullers = [],
@@ -206,6 +209,10 @@ export async function loadWorld(scene, progress) {
       );
     }
     function collider(g, m, group) {
+      // Move vertex scans into the sliced builder. Registering the collision
+      // grid on the first visible frame should only transform cached bounds.
+      if (!g.boundingBox) g.computeBoundingBox();
+      if (!g.boundingSphere) g.computeBoundingSphere();
       const mesh = new T.Mesh(g, solid);
       if (group)
         Object.assign(mesh.userData, {
@@ -227,6 +234,7 @@ export async function loadWorld(scene, progress) {
           const mesh = new T.Mesh(g, m),
             matrix = placement(loc);
           mesh.applyMatrix4(matrix);
+          mesh.matrixAutoUpdate = false;
           mesh.castShadow = mesh.receiveShadow = true;
           scene.add(mesh);
           if (group.collision) {
@@ -291,6 +299,9 @@ export async function loadWorld(scene, progress) {
     }
     tile.extra.push(...materials.values());
     Object.assign(tile, { rigs, sparks, motions, cullers, lastCull: new V(Infinity, 0, 0) });
+    // Small rural tiles benefit from lazy upload. Only stage dense districts
+    // where hundreds of terrain and building textures would arrive together.
+    if (signal && focus && !tile.interior && maps.length >= 256) await preload.prepare(tile, focus, signal);
     tile.attach = () => {
       const detach = world.register(tile.colliders);
       world.effects.lights.sources.push(...sources);

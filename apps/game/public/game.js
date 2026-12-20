@@ -135,7 +135,12 @@ function shadow() {
   });
 }
 async function start() {
-  const world = await loadWorld(scene, (p) => (document.querySelector('progress').value = p));
+  const world = await loadWorld(
+    scene,
+    (p) => (document.querySelector('progress').value = p),
+    renderer,
+    cam,
+  );
   const animals = [];
   const shade = shadow(),
     ray = new T.Raycaster();
@@ -1030,6 +1035,7 @@ async function start() {
     const dt = clamp((now - last) / 1000, 0.001, 0.065);
     last = now;
     if (mine.loading) {
+      world.warmFrame(false);
       mine.ready();
       requestAnimationFrame(frame);
       return;
@@ -1037,6 +1043,7 @@ async function start() {
     world.stream.update(p, flights.forecast() ?? mounts.pilot.predict());
     if (returning) {
       if (!world.stream.at(p.x, p.y)) {
+        world.warmFrame(false);
         $('streamStatus').hidden = false;
         $('streamStatus').textContent = world.stream.missing(p.x, p.y);
         requestAnimationFrame(frame);
@@ -1104,6 +1111,7 @@ async function start() {
     const title = document.querySelector('#compass span');
     if (title.textContent !== zone) title.textContent = zone;
     world.updateActors(dt, cam);
+    world.warmFrame(true);
     renderer.render(scene, cam);
     frames++;
     if (now - sampleStart >= 500) {

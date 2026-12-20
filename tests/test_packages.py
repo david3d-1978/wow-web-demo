@@ -9,6 +9,7 @@ import sqlite3
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+from urllib.parse import urlencode
 from urllib.request import urlopen
 from zipfile import ZipFile
 
@@ -143,6 +144,11 @@ def exercise(name, folder, env):
                 status = json.loads(get("api/status"))
                 assert not status["hasList"] and status["cache"]["limit"] > 0
                 # A fresh installation has no optional community listfile.
+                search = urlencode({"q": "魔能火鹰", "type": "m2"})
+                results = json.loads(get("api/search?" + search))["results"]
+                assert any(
+                    r["id"] == 514089 and r["match"] == "魔能火鹰" for r in results
+                )
                 for fid, body in ((512303, 512367), (512819, 513946)):
                     raw = get(f"api/model?id={fid}")
                     assert len(raw) > 4096

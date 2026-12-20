@@ -141,7 +141,7 @@ def skeleton(
     scenery=False,
     external=None,
     citizen=False,
-    flying=False,
+    flight_clips=(),
     skel=None,
     player=False,
     preview=None,
@@ -185,11 +185,7 @@ def skeleton(
             continue
         if preview is None and not player and sid in (48, 49, 50, 51, 52, 54):
             continue
-        if (
-            preview is None
-            and flying
-            and sid not in (0, 4, 5, 13, 229, 233, 234, 321, 322)
-        ):
+        if preview is None and flight_clips and sid not in (0, 4, 5, 13, *flight_clips):
             continue
         if preview is None and citizen and sid not in (0, 4, 60, 66, 67):
             continue
@@ -249,7 +245,9 @@ def skeleton(
             )
             or variant
             or not flags & 32
-        ) and not ((extra or ((citizen or flying) and flags & 32)) and not variant)
+        ) and not (
+            (extra or ((citizen or flight_clips) and flags & 32)) and not variant
+        )
         if preview is None and skip:
             continue
         if selected is not None:
@@ -597,7 +595,12 @@ def model(
                 m,
                 external=extra,
                 citizen=citizen,
-                flying=flying or fid == 124298,
+                # The mounted Fire Hawk uses the vehicle animation bank.
+                flight_clips=(548, 556, 552, 554)
+                if fid == 514089
+                else (229, 233, 234, 321, 322)
+                if flying or fid == 124298
+                else (),
                 skel=skel,
                 player=fid in PLAYERS,
                 preview=preview,
@@ -610,7 +613,7 @@ def model(
                 struct.unpack_from("<IH", att, u(att, 4) + 40 * i)
                 for i in range(u(att))
             )
-        if fid in (125614, 125620, 124298):
+        if fid in (125614, 125620, 124298, 514089):
             # Attachment 0 is the animated saddle, in model coordinates.
             item["seat"] = next(
                 bone

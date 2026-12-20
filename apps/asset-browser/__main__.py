@@ -125,7 +125,8 @@ class Browser:
             with self.workers:
                 return inspect_file(db, fid)
         if path == "/api/refs":
-            if args.get("reverse") == "1":
+            reverse = args.get("reverse") == "1"
+            if reverse:
                 links = db.parents(fid)
             else:
                 with db.lock:
@@ -139,7 +140,7 @@ class Browser:
             return dict(
                 count=len(links),
                 items=[
-                    dict(**db.entry(target), tag=tag)
+                    db.reference(target, tag, None if reverse else fid)
                     for target, tag in links[page * 32 : page * 32 + 32]
                 ],
             )

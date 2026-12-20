@@ -660,6 +660,17 @@ dd {
   height: 14px;
   width: 14px;
 }
+.aliases {
+  font-size: 12px;
+  line-height: 1.7;
+  padding: 3px 0 6px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.aliases summary {
+  cursor: pointer;
+  color: var(--accent);
+}
 .row.path {
   display: block;
   color: #c9d2df;

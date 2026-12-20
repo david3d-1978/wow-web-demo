@@ -20,12 +20,38 @@ config = dict(
 )
 
 
+class EncryptedResource(ValueError):
+    """The requested resource contains non-public BLTE data."""
+
+    def __init__(self):
+        super().__init__("资源或其依赖包含加密数据，当前无法预览。")
+
+
+def _header(f, loc, size):
+    f.seek(loc & 0x3FFFFFFF)
+    head = f.read(8)
+    if not head.startswith(b"BLTE"):
+        f.seek(22, 1)
+        head = f.read(8)
+        size -= 30
+    if not head.startswith(b"BLTE"):
+        raise ValueError("Missing BLTE header")
+    offset = int.from_bytes(head[4:8], "big")
+    if offset and (not 12 <= offset <= size or (offset - 12) % 24):
+        raise ValueError("Invalid BLTE block table")
+    return size, offset
+
+
 def read_pos(pos, *, public_prefix=False):
     """Read BLTE in blocks so the large encoding table needs no second full copy."""
     loc = int.from_bytes(pos[:5], "big")
     size = int.from_bytes(pos[5:], "little")
 
     def decode(b):
+        if not b:
+            raise ValueError("Missing BLTE block")
+        if b[0] == 69:
+            raise EncryptedResource()
         if b[0] == 78:
             return b[1:]
         if b[0] == 90:
@@ -33,19 +59,9 @@ def read_pos(pos, *, public_prefix=False):
         raise ValueError(f"Unsupported BLTE {b[:5]}")
 
     with open(data / f"data.{loc >> 30:03}", "rb") as f:
-        f.seek(loc & 0x3FFFFFFF)
-        head = f.read(8)
-        if not head.startswith(b"BLTE"):
-            f.seek(22, 1)
-            head = f.read(8)
-            size -= 30
-        if not head.startswith(b"BLTE"):
-            raise ValueError("Missing BLTE header")
-        offset = int.from_bytes(head[4:8], "big")
+        size, offset = _header(f, loc, size)
         if not offset:
             return decode(f.read(size - 8))
-        if not 12 <= offset <= size or (offset - 12) % 24:
-            raise ValueError("Invalid BLTE block table")
         table = f.read(offset - 8)
         result = bytearray()
         for (n,) in struct.iter_unpack(">I20x", table[4:]):
@@ -115,7 +131,7 @@ class Index:
         ):
             raise ValueError("Unsupported or incomplete CASC root")
         # Retain just the zhCN FileDataIDs and content keys in sorted arrays.
-        ids, contents = [], []
+        ids, contents, protected = [], [], []
         p = root[4]
         while p < len(root):
             n, locale, flags, layout, _ = struct.unpack_from("<4IB", root, p)
@@ -125,9 +141,14 @@ class Index:
                     np.cumsum(np.frombuffer(root, "<u4", n, p) + 1, dtype="u4") - 1
                 )
                 contents.append(np.frombuffer(root, "V16", n, p + 4 * n))
+                if layout & 0x08000000:
+                    protected.append(ids[-1])
             p += n * (20 if layout & 0x10000000 else 28)
         if p != len(root) or not ids:
             raise ValueError("Missing zhCN CASC root entries")
+        self.protected = (
+            np.sort(np.concatenate(protected)) if protected else np.empty(0, dtype="u4")
+        )
         ids = np.concatenate(ids)
         contents = np.concatenate(contents)
         del root
@@ -169,6 +190,23 @@ class Index:
                 i -= 1
         raise KeyError(f"File {fid} unavailable")
 
+    @lru_cache(maxsize=4096)
+    def encrypted(self, fid):
+        """Only probe flagged files. A DB2 with a public prefix is not wholly locked."""
+        i = self.protected.searchsorted(np.uint32(fid))
+        if i >= len(self.protected) or self.protected[i] != fid:
+            return False
+        try:
+            pos = self.locate(fid)
+            loc = int.from_bytes(pos[:5], "big")
+            with open(data / f"data.{loc >> 30:03}", "rb") as f:
+                _, offset = _header(f, loc, int.from_bytes(pos[5:], "little"))
+                if offset:
+                    f.seek(offset - 8, 1)
+                return f.read(1) == b"E"
+        except (KeyError, OSError, ValueError):
+            return False
+
     @property
     def size(self):
         return (
@@ -176,6 +214,7 @@ class Index:
                 arr.nbytes
                 for arr in (self.ids, self.contents, self.positions, self.prefix)
             )
+            + self.protected.nbytes
             + len(self.pages)
             + len(self.first) * 16
         )

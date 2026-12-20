@@ -11,8 +11,10 @@ from threading import Lock
 
 import numpy as np
 
-from engine.casc.archive import chunks, index, read
+from engine.casc.archive import EncryptedResource, chunks, index, read
+from engine.inspection.creature_skins import display_index
 from engine.inspection.listfile import rows
+from engine.inspection.localized import HAN, Localized
 from engine.formats.binary import pair, u
 
 from engine import ROOT
@@ -48,6 +50,17 @@ FEATURED = {
     108483: ("死亡矿井", "world/wmo/dungeon/az_deadmines/az_deadmines_b.wmo"),
     127979: ("旅店地板", "dungeons/textures/floor/mm_strmwnd_int_floor_01.blp"),
     120191: ("人类肤色", "character/human/male/humanmaleskin00_00.blp"),
+}
+# Browser examples with established local names, including models without a
+# Creature record. Keep these separate from the default featured list.
+ALIASES = {
+    122955: ("奥术泰坦", "m2"),
+    123100: ("真银野猪", "m2"),
+    123355: ("死亡骑士坐骑", "m2"),
+    512303: ("火鹰", "m2"),
+    514089: ("火鹰坐骑", "m2"),
+    777627: ("暴风城地块", "adt"),
+    778242: ("西部荒野地块", "adt"),
 }
 TYPES = {
     "all": (),
@@ -118,6 +131,16 @@ class Catalog:
             self.keys = self.keys[self.order]
         self.seen = OrderedDict()
         self.lock = Lock()
+        self._localized = None
+        self._locale_lock = Lock()
+
+    @property
+    def localized(self):
+        if self._localized is None:
+            with self._locale_lock:
+                if self._localized is None:
+                    self._localized = Localized()
+        return self._localized
 
     def at(self, i):
         return self.paths[self.offsets[i] : self.offsets[i + 1] - 1].decode()
@@ -130,7 +153,34 @@ class Catalog:
         return FEATURED.get(fid, ("", ""))[1]
 
     def entry(self, fid):
-        return dict(id=fid, path=self.name(fid), label=FEATURED.get(fid, ("",))[0])
+        path = self.name(fid)
+        alias, ext = ALIASES.get(fid, ("", ""))
+        label = FEATURED.get(fid, ("",))[0] or alias
+        kind, names = self.localized.files.get(fid, (ext, ()))
+        if path.startswith("world/maps/") and path.endswith((".adt", ".wdl")):
+            area = self.localized.maps.get(path.split("/", 3)[2])
+            if area:
+                names = (area,)
+        data = dict(id=fid, path=path, label=label or (names[0] if names else ""))
+        if index.encrypted(fid):
+            data["encrypted"] = True
+        if kind and not path:
+            data["extension"] = kind
+        if names:
+            data["aliases"] = [n for n in names if n != data["label"]]
+            data["associated"] = not label and kind != "wdt"
+        return data
+
+    def reference(self, target, tag, source=None):
+        entry = self.entry(target)
+        if (
+            source
+            and not entry["label"]
+            and (tag in ("SFID", "SKID", "GFID") or "AFID" in tag)
+        ):
+            if label := self.entry(source)["label"]:
+                entry.update(label=label, associated=True)
+        return dict(**entry, tag=tag)
 
     def matches(self, term):
         needle = term.encode()
@@ -151,19 +201,57 @@ class Catalog:
             return dict(results=[], more=False)
         selected = []
         known = set()
-
-        def add(fid, name):
-            if (suffix and not name.endswith(suffix)) or fid in known:
-                return
-            if all(w in name or w in FEATURED.get(fid, ("",))[0] for w in terms):
-                known.add(fid)
-                selected.append(fid)
-
-        for fid, (_, path) in FEATURED.items():
-            add(fid, path)
         limit = 32
         end = (page + 1) * limit
-        if terms or suffix:
+        chinese = [w for w in terms if HAN.search(w)]
+
+        def add(fid, path, names=(), ext=""):
+            if fid in known or (suffix and not (path or "." + ext).endswith(suffix)):
+                return
+            match = next(
+                (n for n in names if all(w in n or w in path for w in terms)), None
+            )
+            if not match and not all(w in path for w in terms):
+                return
+            if not path and not available(fid):
+                return
+            known.add(fid)
+            if not page * limit < len(known) <= end:
+                return
+            entry = self.entry(fid)
+            if match and match != entry["label"]:
+                entry["match"] = match
+            selected.append(entry)
+
+        for fid, (label, path) in FEATURED.items():
+            add(fid, path, (label,))
+        if chinese:
+            localized = self.localized
+            for fid, (label, ext) in ALIASES.items():
+                add(fid, self.name(fid), (label,), ext)
+            for fid, (ext, names) in localized.files.items():
+                if len(known) > end:
+                    break
+                if suffix and "." + ext not in suffix:
+                    continue
+                if any(chinese[0] in n for n in names):
+                    add(fid, self.name(fid), names, ext)
+            if len(known) <= end and kind in ("all", "map"):
+                areas = {
+                    k: v
+                    for k, v in localized.maps.items()
+                    if all(w in v for w in chinese)
+                }
+                if areas:
+                    for fid, path in self.matches("world/maps/"):
+                        if path.startswith("world/maps/") and path.endswith(
+                            (".adt", ".wdl")
+                        ):
+                            if area := areas.get(path.split("/", 3)[2]):
+                                add(fid, path, (area,))
+                                if len(known) > end:
+                                    break
+        elif terms or suffix:
             # For single-type browsing scan the extension, not every path in Python.
             needle = (
                 max(terms, key=len)
@@ -172,12 +260,9 @@ class Catalog:
             )
             for fid, name in self.matches(needle):
                 add(fid, name)
-                if len(selected) > end:
+                if len(known) > end:
                     break
-        return dict(
-            results=[self.entry(fid) for fid in selected[page * limit : end]],
-            more=len(selected) > end,
-        )
+        return dict(results=selected, more=len(known) > end)
 
     def sibling(self, name):
         for fid, (_, path) in FEATURED.items():
@@ -288,8 +373,32 @@ def file_type(path, buf):
 def inspect_file(catalog, fid):
     pos = locate(fid)
     loc = int.from_bytes(pos[:5], "big")
-    buf = read(fid)
     data = catalog.entry(fid)
+    data.update(
+        stored=int.from_bytes(pos[5:], "little"),
+        volume=f"data.{loc >> 30:03}",
+        offset=loc & 0x3FFFFFFF,
+    )
+    if not data.get("encrypted"):
+        try:
+            buf = read(fid)
+        except EncryptedResource:
+            data["encrypted"] = True
+    if data.get("encrypted"):
+        # The archive metadata and public display records are still useful.
+        # These links come from DB2, not a parsed M2.
+        kind = data.get("extension") or Path(data["path"]).suffix.lower()[1:] or "bin"
+        refs = {}
+        if kind == "m2":
+            variants = display_index().get(fid, {})
+            if len(variants) == 1:
+                data["displayId"], data["modelId"] = next(iter(variants.values()))
+            for textures, (display, _) in variants.items():
+                for tex in textures:
+                    if tex:
+                        refs.setdefault(tex, f"DB2 · 展示 {display}")
+        catalog.remember(fid, refs)
+        return dict(**data, type=kind, size=None, count=len(refs))
     kind = file_type(data["path"], buf)
     refs = references(fid, buf)
     if kind == "blp":
@@ -304,14 +413,16 @@ def inspect_file(catalog, fid):
             (p for p, tag in catalog.parents(fid) if tag == "GFID"), None
         ) or (catalog.sibling(root) if root != name else None)
         data["group"] = True
+    owner = data.get("model") or data.get("root")
+    if owner:
+        data["owner"] = catalog.entry(owner)
+        if not data["label"] and data["owner"]["label"]:
+            data.update(label=data["owner"]["label"], associated=True)
     catalog.remember(fid, refs)
     return dict(
         **data,
         type=kind,
         size=len(buf),
-        stored=int.from_bytes(pos[5:], "little"),
-        volume=f"data.{loc >> 30:03}",
-        offset=loc & 0x3FFFFFFF,
         signature=bytes(buf[:4]).decode("ascii", "replace"),
         count=len(refs),
     )

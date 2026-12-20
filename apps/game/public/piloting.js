@@ -3,6 +3,7 @@ import * as T from '/three/three.module.js';
 const V = T.Vector3,
   up = new V(0, 0, 1);
 const clamp = T.MathUtils.clamp;
+const gryphonFlight = [229, 234, 321, 322];
 
 // The actor origin is at the gryphon's feet, as for a walking mount.
 // Navigation is independent of the fixed, paid TaxiPath controller.
@@ -159,7 +160,8 @@ export function piloting({ human, world, combat, notice }) {
     rig.mesh.position.copy(p);
     rig.mesh.rotation.copy(body.rotation);
     const moving = Math.hypot(velocity.x, velocity.y) > 1;
-    rig.play(!moving ? 229 : Math.abs(roll) > 0.25 ? (roll < 0 ? 321 : 322) : 234);
+    const [hover, forward, left, right] = human.mount.flight ?? gryphonFlight;
+    rig.play(!moving ? hover : Math.abs(roll) > 0.25 ? (roll < 0 ? left : right) : forward);
     rig.mixer.update(dt);
     flap -= dt;
     if (flap <= 0) {

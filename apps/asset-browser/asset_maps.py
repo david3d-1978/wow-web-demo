@@ -52,6 +52,7 @@ class Maps:
 
     def _index(self):
         names = {fid: row[0] for fid, row in MAIN.items()}
+        names.update(self.catalog.localized.directories)
         for fid, path in self.catalog.matches(".wdt"):
             if re.fullmatch(r"world/maps/([^/]+)/\1\.wdt", path):
                 names[fid] = path.split("/")[2]
@@ -73,7 +74,10 @@ class Maps:
                     "<u4"
                 )
             )
-            maps[fid] = MAIN[fid][1] if fid in MAIN else name
+            label = self.catalog.entry(fid)["label"] or (
+                MAIN[fid][1] if fid in MAIN else ""
+            )
+            maps[fid] = f"{label} · {name}" if label else name
         index = np.concatenate(columns) if columns else np.empty((0, 3), dtype="<u4")
         self.lookup = index[index[:, 0].argsort(kind="stable")]
         self.maps = maps

@@ -538,6 +538,7 @@ def shared():
         "mendPet": 132179,
         "bayHorse": 132261,
         "gryphon": 132239,
+        "firehawk_mount": 526578,
         "swiftHorse": 852890,
         "mage": 626001,
         "warrior": 626008,
@@ -730,6 +731,10 @@ def bundle(coords=None):
             elif isinstance(coords, str) and coords in LOOKS:
                 name = "avatar-" + coords
                 info = appearance_pack(coords)
+            elif coords == "firehawk_mount":
+                name = coords
+                bird = model(514089, {11: 512368, 12: 512371, 13: 512374})
+                info = dict(actors={name: bird}, sounds={}, textures=list(textures))
             elif coords in tier_sets.PACKS:
                 name = coords
                 info = tier_sets.outfit(name, model, texture)

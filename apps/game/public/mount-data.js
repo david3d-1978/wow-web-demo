@@ -8,9 +8,22 @@ export const horses = [
     airSpeed: 3.8,
     source: '8 级任务「展翅高飞」奖励 · 闪金镇驯鹰师艾拉',
   },
+  {
+    id: 'firehawk_mount',
+    label: '火鹰',
+    speed: 2,
+    airSpeed: 3.8,
+    scale: 0.58,
+    previewScale: 0.46,
+    previewHeight: 1.35,
+    flight: [548, 556, 552, 554],
+    personal: true,
+    source: '角色专属坐骑 · 火焰之地',
+  },
 ];
 export const collected = (state, id) =>
   id === 'bayHorse' ||
+  (id === 'firehawk_mount' && state.collectedMounts?.includes(id)) ||
   (id === 'swiftHorse' && state.journal.stable?.done) ||
   (id === 'gryphon' && state.journal.falconer?.done);
 export const speedText = (horse) =>

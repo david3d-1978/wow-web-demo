@@ -13,6 +13,12 @@
 
 [发行说明与 SHA-256 校验值](https://github.com/david3d-1978/wow-web-demo/releases/latest) · [游戏操作](#玩法) · [资源浏览器指南](docs/asset-browser.md) · [角色与存档](docs/characters.md) · [项目开发历程](docs/development-history.md) · [资源浏览器开发历程](docs/asset-browser-history.md)
 
+## v2026.12.21.1 更新
+
+- **暴风城进城更平稳。** 密集地块分批上传贴图，提前准备着色器，减少第一次看到建筑和新材质时的停顿。初次加载仍需等待本机转换，性能会随硬件和视角变化。详见[长帧测量与取舍](docs/resources.md#暴风城进城时的长帧)。
+- 游戏支持按角色保存[火鹰坐骑](docs/mounts-and-streaming.md#角色专属坐骑火鹰)，已拥有的角色可以按 J 召唤，首次使用时加载模型。
+- 资源浏览器支持[中文名搜索](docs/asset-browser.md#用中文找资源)，例如输入「堕落火鹰」可定位对应配色。加密资源会显示状态和可用的公开关联信息。
+
 ## 快速开始
 
 1. 安装 **Node.js 24（含 npm）和 Python 3.12**，确认终端可执行 `node`、`npm` 和 `python`。建议使用 Chrome。

@@ -10,7 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 from engine.inspection.asset_catalog import Catalog, ROOT, available, locate
 from engine.inspection.asset_preview import preview
 from tools.audit_creatures import verify
-from engine.casc.archive import read, chunks
+from engine.casc.archive import EncryptedResource, read, chunks
 from engine.inspection.creature_match import folders, READ_ERRORS
 from engine.inspection.creature_skins import display_index
 from engine.formats.binary import u
@@ -65,7 +65,7 @@ def inventory(db, runtime):
                 r["animated"] += u(m, at + 180) > 1 or u(m, at + 460) > 1
         except READ_ERRORS as err:
             r["status"] = (
-                "加密" if "Unsupported BLTE" in str(err) else type(err).__name__
+                "加密" if isinstance(err, EncryptedResource) else type(err).__name__
             )
         return r
 

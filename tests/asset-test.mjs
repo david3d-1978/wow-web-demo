@@ -41,8 +41,39 @@ try {
   const first = performance.now();
   await page.goto(url + '/?test');
   await page.waitForFunction(() => window.demo, null, { timeout: 60000 });
+  // A half-second FPS average can hide a single large upload. Measure actual
+  // frame intervals and count how many frames share the explicit GPU work.
+  await page.evaluate(() => {
+    const { renderer } = demo;
+    // A second city visit intentionally plays a different music cue. Keep audio
+    // outside the map-only LRU comparison, including ambience after pressing Home.
+    if (document.querySelector('#musicToggle').getAttribute('aria-pressed') === 'true') demo.music.toggle();
+    if (document.querySelector('#mute').getAttribute('aria-pressed') === 'false')
+      document.querySelector('#mute').click();
+    const initTexture = renderer.initTexture.bind(renderer);
+    let previous = performance.now();
+    const sample = () => {
+      const now = performance.now();
+      const s = window.frameStats;
+      if (s) {
+        s.worstMs = Math.max(s.worstMs, Math.round(now - previous));
+        if (s.uploads) s.uploadFrames++;
+        s.uploads = 0;
+      }
+      previous = now;
+      requestAnimationFrame(sample);
+    };
+    renderer.initTexture = (t) => {
+      if (window.frameStats) window.frameStats.uploads++;
+      return initTexture(t);
+    };
+    requestAnimationFrame(sample);
+  });
   const settle = async (name, count, position) => {
     const start = performance.now();
+    await page.evaluate(() => {
+      window.frameStats = { worstMs: 0, uploads: 0, uploadFrames: 0 };
+    });
     if (position) await page.evaluate(([x, y]) => demo.human.mesh.position.set(x, y, 0), position);
     await page.waitForFunction(
       ([count, inCity]) => {
@@ -74,18 +105,24 @@ try {
         textureBytes: world.stream.textureBytes,
         tileBytes: world.stream.stats.bytes,
         gpu: { ...renderer.info.memory },
+        maxFrameMs: window.frameStats.worstMs,
+        uploadFrames: window.frameStats.uploadFrames,
+        scissor: renderer.getScissorTest(),
+        shadowUpdates: renderer.shadowMap.autoUpdate,
         peak: world.stream.stats.peak,
       };
     });
     console.log(name, JSON.stringify({ ms: Math.round(performance.now() - start), serverCache, scene }));
     assert(serverCache.used <= serverCache.limit && serverCache.peak <= serverCache.limit);
     assert(scene.peak <= 4);
+    assert(!scene.scissor && scene.shadowUpdates, 'GPU warmup left the renderer in preview mode');
     return { serverCache, scene };
   };
   console.log('Boot (ms)', Math.round(performance.now() - first));
   const home = await settle('Goldshire', 4);
   const city = await settle('Stormwind', 1, [660, 740]);
   assert.deepEqual(city.scene.tiles, ['30,48']);
+  assert(city.scene.uploadFrames > 1, 'city textures must be staged over multiple frames');
   assert.equal(await page.evaluate(() => demo.world.stream.area(660, 740)), 5390);
   if (process.env.WOW_CAPTURE_CITY) await page.screenshot({ path: '.cache/casc-city.jpg', quality: 94 });
   await settle('District border', 4, [480, 550]);

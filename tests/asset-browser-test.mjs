@@ -83,6 +83,17 @@ try {
   );
   await page.waitForTimeout(450);
   await shot('start');
+  assert.match(await page.textContent('#name'), /霍格.*hogger\.m2/);
+  assert.match(await page.textContent('#meta'), /中文名霍格/);
+  const zh = async (q, type) =>
+    (await (await api('search?q=' + encodeURIComponent(q) + '&type=' + type)).json()).results;
+  assert((await zh('力量头盔', 'blp')).some((v) => v.id === 141061));
+  assert((await zh('发条侏儒', 'm2')).some((v) => v.id === 123248));
+  assert((await zh('冰冠堡垒', 'map')).some((v) => v.id === 820428));
+  if (status.hasList) {
+    const mixed = await zh('火鹰 firehawk_mount', 'm2');
+    assert(mixed.some((v) => v.id === 514089 && v.path.endsWith('firehawk_mount.m2')));
+  }
   assert((await page.locator('#links .item').count()) > 1);
   await click('#play');
   await page.selectOption('#animation', '5');
@@ -91,6 +102,58 @@ try {
   await click('#wire');
   await click('#wire');
   await click('#reset');
+  await page.fill('#query', '堕落火鹰');
+  await click('[data-type=m2]');
+  await wait(() =>
+    document.querySelector('#results [data-id="514089"] strong')?.textContent.includes('堕落火鹰'),
+  );
+  await click('#results [data-id="514089"]');
+  await wait(() => document.querySelector('#skinSource').textContent.includes('堕落火鹰'));
+  assert.equal(await page.locator('#slots input').first().inputValue(), '512367');
+  assert.match(await page.textContent('#name'), /堕落火鹰/);
+  assert.match(await page.textContent('#meta .aliases'), /纯血火鹰.*魔能火鹰/);
+  await wait(() =>
+    document.querySelector('#links [data-id="514093"] strong')?.textContent.includes('火鹰坐骑'),
+  );
+  await shot('localized');
+  await click('#skinPrev');
+  await wait(() => document.querySelector('#name').textContent.includes('魔能火鹰'));
+  // A future client may make these files public. Exercise the locked view
+  // while this build still has a public display but private M2 and BLP blocks.
+  const parrots = await zh('永恒鹦鹉玛奇特', 'all');
+  if (status.version === '12.1.7.71423') {
+    for (const id of [8424674, 8424687, 8424677]) assert(parrots.some((e) => e.id === id && e.encrypted));
+  }
+  if (parrots.some((e) => e.id === 8424674 && e.encrypted)) {
+    const attempted = [];
+    const track = (r) => {
+      if (/api\/(model|texture)\?/.test(r.url()) && /84246(74|87|77)/.test(r.url()))
+        attempted.push(r.url());
+    };
+    page.on('request', track);
+    await page.fill('#query', '永恒鹦鹉玛奇特');
+    await wait(() =>
+      document.querySelector('#results [data-id="8424674"]')?.textContent.includes('已加密'),
+    );
+    await click('#results [data-id="8424674"]');
+    await wait(() => document.querySelector('#links [data-id="8424687"]')?.textContent.includes('DB2'));
+    assert.match(await page.textContent('#message'), /已加密/);
+    assert.match(await page.textContent('#meta'), /148834.*18387/);
+    assert.equal(await page.locator('#links img').count(), 0);
+    await shot('encrypted');
+    await click('#links [data-id="8424677"]');
+    await wait(
+      () =>
+        location.hash === '#8424677' && document.querySelector('#message').textContent.includes('已加密'),
+    );
+    await click('#parents');
+    await wait(() => document.querySelector('#links [data-id="8424674"]'));
+    page.off('request', track);
+    assert.deepEqual(attempted, []);
+    const blocked = await api('model?id=8424674');
+    assert.equal(blocked.status(), 422);
+    assert.match((await blocked.json()).error, /加密/);
+  }
   await page.fill('#query', 'wolf');
   await click('[data-type=m2]');
   await wait(() => document.querySelector('#results [data-id="126487"]'));
@@ -471,6 +534,7 @@ try {
     );
   const manifest = await (await api('map?id=777833')).json();
   assert.equal(manifest.id, 775971);
+  assert.match(manifest.name, /东部王国.*azeroth/);
   assert.equal(manifest.focus, 49 * 64 + 31);
   assert(manifest.tiles.some(([x, y, file]) => x === 31 && y === 49 && file === 777832));
   assert.equal((await api('tile?id=775971&col=64&row=48')).status(), 422);

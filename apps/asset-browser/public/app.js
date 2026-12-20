@@ -44,7 +44,12 @@ const humanSize = (n) =>
   n >= 1048576 ? (n / 1048576).toFixed(2) + ' MB' : n >= 1024 ? (n / 1024).toFixed(1) + ' KB' : n + ' B';
 const number = (n) => n.toLocaleString('en-US');
 const short = (entry) => entry.path.split('/').pop() || 'FileDataID ' + entry.id;
-const extension = (entry) => entry.path.split('.').pop().toLowerCase();
+const extension = (entry) => entry.extension || entry.path.split('.').pop().toLowerCase();
+const caption = (entry) => {
+  const title = entry.match || entry.label;
+  return title ? title + ' · ' + short(entry) : short(entry);
+};
+const names = (entry) => [entry.label, ...(entry.aliases ?? [])].filter(Boolean);
 const node = (tag, cls, value) => {
   const x = document.createElement(tag);
   if (cls) x.className = cls;
@@ -138,12 +143,12 @@ function item(entry, relation = false) {
   const ext = extension(entry),
     g = glyph(ext);
   b.dataset.id = entry.id;
-  b.title = entry.path || String(entry.id);
+  b.title = [names(entry).slice(0, 6).join('、'), entry.path, entry.id].filter(Boolean).join('\n');
   b.setAttribute('aria-current', String(entry.id === current?.id));
   const em = node('i', g);
   em.innerHTML = icon(g);
   b.append(em);
-  if (relation && ext === 'blp') {
+  if (relation && !entry.encrypted && ext === 'blp') {
     const img = new Image();
     img.alt = '';
     img.loading = 'lazy';
@@ -153,12 +158,24 @@ function item(entry, relation = false) {
   }
   const info = node('span');
   info.append(
-    node('strong', '', short(entry)),
-    node('small', '', [entry.label, entry.tag, entry.id].filter(Boolean).join('  ·  ')),
+    node('strong', '', caption(entry)),
+    node(
+      'small',
+      '',
+      [
+        entry.id,
+        entry.encrypted ? '已加密' : '',
+        entry.tag,
+        entry.associated || entry.match ? '关联名称' : '',
+        entry.aliases?.length ? '另有 ' + entry.aliases.length + ' 个名称' : '',
+      ]
+        .filter(Boolean)
+        .join('  ·  '),
+    ),
   );
   b.append(info);
   if (relation) b.insertAdjacentHTML('beforeend', icon('right'));
-  b.onclick = () => visit(entry.id);
+  b.onclick = () => visit(entry.id, true, entry.match);
   return b;
 }
 for (const [key, name] of Object.entries(labels)) {
@@ -181,12 +198,17 @@ async function search() {
     let results, more;
     if (onlyFav) {
       const rows = await Promise.all(saved.map(async (id) => (await api('search', { q: id })).results[0]));
-      const list = rows.filter(
-        (v) =>
-          v &&
-          (type === 'all' || type === extension(v) || type === glyph(extension(v))) &&
-          [v.id, v.path, v.label].join(' ').toLowerCase().includes(q.toLowerCase()),
-      );
+      const terms = q.toLowerCase().split(/\s+/);
+      const list = rows.filter((v) => {
+        if (!v || (type !== 'all' && type !== extension(v) && type !== glyph(extension(v)))) return false;
+        const base = v.id + ' ' + v.path;
+        if (terms.every((word) => base.includes(word))) return true;
+        const hit = names(v).find((name) =>
+          terms.every((word) => base.includes(word) || name.toLowerCase().includes(word)),
+        );
+        if (hit && hit !== v.label) v.match = hit;
+        return !!hit;
+      });
       results = list.slice(page * 32, (page + 1) * 32);
       more = list.length > (page + 1) * 32;
     } else ({ results, more } = await api('search', { q, type, page }));
@@ -198,7 +220,7 @@ async function search() {
         node(
           'p',
           'note',
-          onlyFav ? '没有符合条件的收藏。' : '没有找到匹配的资源。请尝试英文路径或数字 ID。',
+          onlyFav ? '没有符合条件的收藏。' : '未找到资源，请试试中文名、英文路径或数字 ID。',
         ),
       );
     $('page').textContent =
@@ -370,7 +392,7 @@ function drawWave() {
 function listen(info, signal) {
   usingAudio = true;
   $('listen').hidden = false;
-  $('listen').querySelector('strong').textContent = short(info);
+  $('listen').querySelector('strong').textContent = caption(info);
   $('listen').querySelector('span').textContent = info.type.toUpperCase() + '  ·  ' + humanSize(info.size);
   const a = (audio = new Audio());
   a.preload = 'metadata';
@@ -497,7 +519,12 @@ function slotPanel(items) {
     $('slots').append(label);
   }
 }
-function skinPanel(options, items, signal) {
+function heading(info, match) {
+  const text = caption({ ...info, match });
+  $('name').textContent = text;
+  $('name').title = text;
+}
+function skinPanel(options, items, signal, match) {
   const select = $('skinChoice'),
     prev = $('skinPrev'),
     next = $('skinNext');
@@ -511,9 +538,9 @@ function skinPanel(options, items, signal) {
   select.replaceChildren(
     ...options.map((option, index) => {
       const shortName = option.name.slice(prefix.length) || option.name;
-      const label = shortName + (option.display ? '  ·  ' + option.display : '');
+      const label = [option.label, shortName, option.display].filter(Boolean).join('  ·  ');
       const item = new Option(label, index);
-      item.title = option.name;
+      item.title = [option.label, option.name].filter(Boolean).join(' · ');
       return item;
     }),
   );
@@ -525,10 +552,14 @@ function skinPanel(options, items, signal) {
   function refresh() {
     select.value = active;
     const option = options[active];
-    select.title = option?.name ?? select.selectedOptions[0].text;
+    select.title = select.selectedOptions[0].title || select.selectedOptions[0].text;
     $('skinCount').textContent = active < 0 ? options.length + ' 套' : active + 1 + ' / ' + options.length;
     $('skinSource').textContent = option?.display
-      ? 'DB2 · 展示 ID ' + option.display + ' · 模型 ID ' + option.model
+      ? (option.label ? option.label + ' · ' : '') +
+        'DB2 · 展示 ID ' +
+        option.display +
+        ' · 模型 ID ' +
+        option.model
       : option?.evidence
         ? '同族 UV · ' + option.evidence.replace('UV', '')
         : ['同名匹配', '同族 UV', '材质配对'].includes(option?.source)
@@ -545,6 +576,7 @@ function skinPanel(options, items, signal) {
       await studio.changeSkin(option.textures, signal);
       signal.throwIfAborted();
       active = index;
+      heading(current, option.label);
       for (const [slot, id] of Object.entries(option.textures)) {
         if (!index) delete slots['slot' + slot];
         else slots['slot' + slot] = id;
@@ -567,8 +599,12 @@ function skinPanel(options, items, signal) {
   select.addEventListener('change', () => switchTo(Number(select.value)), { signal });
   $('skins').hidden = false;
   refresh();
+  if (match) {
+    const hit = options.findIndex((option) => option.label === match);
+    if (hit >= 0 && options.findLastIndex((option) => option.label === match) === hit) switchTo(hit);
+  }
 }
-async function preview(info, signal) {
+async function preview(info, signal, match) {
   let id = info.id,
     params = { ...slots };
   if (info.type === 'anim') {
@@ -596,7 +632,6 @@ async function preview(info, signal) {
   if (emitters) row('粒子发射器', emitters);
   if (ribbons) row('飘带发射器', ribbons);
   $('sub').textContent = [
-    info.label,
     number(Math.round(triangles)) + ' 个三角形',
     data.actor ? data.actor.bones.length + ' 根骨骼' : data.groups.length + ' 个分组',
   ]
@@ -621,7 +656,7 @@ async function preview(info, signal) {
     $('animation').onchange();
   }
   if (data.slots?.length) slotPanel(data.slots);
-  if (data.palettes?.length) skinPanel(data.palettes, data.slots, signal);
+  if (data.palettes?.length) skinPanel(data.palettes, data.slots, signal, match);
 }
 async function relations(start = 0) {
   if (!inspected) return;
@@ -638,9 +673,8 @@ async function relations(start = 0) {
         container.append(
           item(
             {
-              id: info.model || info.root,
-              path: info.root ? '所属 WMO 根文件' : '所属 M2 模型',
-              tag: '预览来源',
+              ...info.owner,
+              tag: info.root ? '所属 WMO 根文件' : '所属 M2 模型',
             },
             true,
           ),
@@ -650,7 +684,15 @@ async function relations(start = 0) {
     for (const e of res.items) container.append(item(e, true));
     if (!res.count)
       container.append(
-        node('div', 'note', reverse ? '尚未发现引用此文件的资源。' : '没有解析到下一级引用。'),
+        node(
+          'div',
+          'note',
+          reverse
+            ? '尚未发现引用此文件的资源。'
+            : info.encrypted
+              ? '无法读取加密文件内部的引用。'
+              : '没有解析到下一级引用。',
+        ),
       );
     if (res.count > (start + 1) * 32) {
       const more = node('button', 'more', '加载更多');
@@ -678,9 +720,22 @@ function inspect(info, source) {
   $('links').replaceChildren();
   for (const span of $('relations').querySelectorAll('span')) span.textContent = '';
   row('FileDataID', info.id, true);
+  if (info.label) row(info.associated ? '关联名称' : '中文名', info.label, true);
+  if (info.aliases?.length) {
+    const more = node('details', 'aliases');
+    more.append(
+      node('summary', '', '其他关联名称（' + info.aliases.length + '）'),
+      node('p', '', info.aliases.join('、')),
+    );
+    $('meta').append(more);
+  }
   row('文件类型', info.type.toUpperCase());
   if (source) row('所在对象文件', source, true);
-  row('文件大小', humanSize(info.size));
+  if (info.encrypted) row('预览状态', '已加密');
+  if (info.displayId) row('展示 ID', info.displayId, true);
+  if (info.modelId) row('模型 ID', info.modelId, true);
+  if (info.size == null) row('归档大小', humanSize(info.stored));
+  else row('文件大小', humanSize(info.size));
   if (info.width) {
     row('尺寸', info.width + ' × ' + info.height);
     row('Alpha', info.alpha + ' bit');
@@ -702,7 +757,7 @@ async function pick(id, source) {
     if (version !== pickVersion) return;
     inspect(info, source);
     if (!['m2', 'wmo'].includes(info.type)) return;
-    $('selection').querySelector('span').textContent = short(info) + ' · ' + id;
+    $('selection').querySelector('span').textContent = caption(info) + ' · ' + id;
     $('selection').hidden = false;
     $('showModel').onclick = () => visit(id);
   } catch (e) {
@@ -764,7 +819,7 @@ function clear() {
   current = null;
   refVersion++;
 }
-async function open(id, keep = false, restore = false) {
+async function open(id, keep = false, restore = false, match) {
   clear();
   const signal = request.signal;
   if (!keep) slots = {};
@@ -779,18 +834,22 @@ async function open(id, keep = false, restore = false) {
     for (const b of $('results').children)
       b.setAttribute('aria-current', String(Number(b.dataset.id) === id));
     $('badge').textContent = info.type.toUpperCase();
-    $('name').textContent = short(info);
-    $('name').title = short(info);
+    heading(info, match);
     $('crumbs').textContent = info.path ? info.path.split('/').join('   /   ') : 'FileDataID ' + id;
-    $('sub').textContent = [
-      info.label,
-      info.width ? info.width + ' × ' + info.height : '',
-      humanSize(info.size),
-    ]
+    if (info.encrypted) {
+      $('sub').textContent = '已加密 · FileDataID ' + info.id;
+      inspect(info);
+      setMessage(
+        '这份资源已加密，当前无法预览。\n' +
+          (info.count ? '右侧可查看公开展示记录关联的贴图。' : '右侧仍可查看文件信息。'),
+      );
+      return;
+    }
+    $('sub').textContent = [info.width ? info.width + ' × ' + info.height : '', humanSize(info.size)]
       .filter(Boolean)
       .join('  ·  ');
     inspect(info);
-    if (['m2', 'wmo', 'anim'].includes(info.type)) await preview(info, signal);
+    if (['m2', 'wmo', 'anim'].includes(info.type)) await preview(info, signal, match);
     else if (info.type === 'blp') picture(info, signal);
     else if (['wdt', 'adt', 'map'].includes(info.type)) await mapPreview(id, signal, restore);
     else if (glyph(info.type) === 'audio') listen(info, signal);
@@ -802,7 +861,7 @@ async function open(id, keep = false, restore = false) {
 }
 const historyIds = [];
 let pos = -1;
-function visit(id, record = true) {
+function visit(id, record = true, match) {
   if (!Number.isInteger(id) || id < 1) return;
   if (record && historyIds[pos] !== id) {
     historyIds.splice(++pos);
@@ -811,7 +870,7 @@ function visit(id, record = true) {
   history.replaceState(null, '', '#' + id);
   $('back').disabled = pos <= 0;
   $('forward').disabled = pos >= historyIds.length - 1;
-  open(id, false, !record);
+  open(id, false, !record, match);
 }
 $('back').onclick = () => visit(historyIds[--pos], false);
 $('forward').onclick = () => visit(historyIds[++pos], false);
@@ -851,7 +910,7 @@ api('status')
     $('status').classList.add('online');
     $('status').querySelector('span').textContent = '本机 CASC';
     $('status').querySelector('small').textContent = s.version;
-    if (!s.hasList) toast('未找到 listfile，仅支持精选名称和数字 ID');
+    if (!s.hasList) toast('未找到文件名表，仍可搜索已有中文名和数字 ID');
   })
   .catch(() => setMessage('无法连接本地服务'));
 search();

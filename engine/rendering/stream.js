@@ -165,7 +165,7 @@ export function streaming(scene, manifest, pool, buildTile) {
       if (buffer.status === 'rejected') throw buffer.reason;
       signal?.throwIfAborted();
       tile.bytes = buffer.value.byteLength;
-      await buildTile(tile, data, buffer.value, maps.value.maps);
+      await buildTile(tile, data, buffer.value, maps.value.maps, signal, focus);
       if (signal?.aborted || (!interior && (instance || (focus && !wanted(col, row))))) {
         dispose();
         return;

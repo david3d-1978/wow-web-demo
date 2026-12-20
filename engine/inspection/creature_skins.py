@@ -7,8 +7,8 @@ import sys
 from engine.casc.archive import index, read_pos
 
 
-def rows(fid, layout, columns):
-    """Decode only the requested integer and palette fields of fixed-size rows.
+def rows(fid, layout, columns, *, strings=(), parent=False):
+    """Decode selected fields of fixed-size public records, including optional text.
 
     Each field is (column index, storage mode, array length). Check the layout
     before using column numbers. Keep copy IDs because displays can refer to
@@ -22,10 +22,15 @@ def rows(fid, layout, columns):
     meta = 204 + sections * 40 + 4 * header[1]
     palette = meta + header[13]
     fields = []
+    text_offsets = {}
     for j in range(header[13] // 24):
         bit, width, size, mode, _, _, length = struct.unpack_from(
             "<HH5I", data, meta + 24 * j
         )
+        if j in strings:
+            if mode or width != 32 or bit % 8 or bit + width > stride * 8:
+                raise ValueError(f"Unexpected string {fid}:{j}")
+            text_offsets[j] = bit // 8
         if j in columns:
             if (mode, length) != columns[j] or not width or bit + width > stride * 8:
                 raise ValueError(f"Unexpected field {fid}:{j}")
@@ -38,18 +43,38 @@ def rows(fid, layout, columns):
             palette += size
     if len(fields) != len(columns) or palette != meta + header[13] + header[15]:
         raise ValueError("Incomplete DB2 metadata")
+    if len(strings) != len(text_offsets):
+        raise ValueError("Missing DB2 string fields")
     originals = {}
     copies = []
+    # String offsets refer to all record blocks followed by all string blocks,
+    # even when a later encrypted section is absent from the public prefix.
+    remaining = header[0] * stride
+    previous_strings = 0
     for section in range(sections):
-        key, start, count, strings, _, id_size, _, _, ncopy = struct.unpack_from(
+        key, start, count, size, _, id_size, rel_size, _, ncopy = struct.unpack_from(
             "<Q8I", data, 204 + 40 * section
         )
+        remaining -= count * stride
+        adjustment = remaining + previous_strings
+        previous_strings += size
         if key:
             continue
-        ids = start + stride * count + strings
+        pool = start + stride * count
+        ids = pool + size
         end = ids + id_size + 8 * ncopy
         if end > len(data) or id_size not in (0, count * 4):
             raise ValueError("Incomplete public DB2 section")
+        if parent:
+            if rel_size < 12 or end + rel_size > len(data):
+                raise ValueError("Missing DB2 relationships")
+            n = struct.unpack_from("<I", data, end)[0]
+            if 12 + n * 8 != rel_size:
+                raise ValueError("Invalid DB2 relationship count")
+            parents = {
+                i: p
+                for p, i in struct.iter_unpack("<II", data[end + 12 : end + rel_size])
+            }
         for i in range(count):
             offset = start + i * stride
             word = int.from_bytes(data[offset : offset + stride], "little")
@@ -62,6 +87,16 @@ def rows(fid, layout, columns):
                     row.append(v)
                 else:
                     row.extend(values[v])
+            for j in strings:
+                field = offset + text_offsets[j]
+                relative = struct.unpack_from("<I", data, field)[0]
+                pos = field + relative - adjustment
+                stop = (
+                    data.find(b"\0", pos, ids) if relative and pool <= pos < ids else -1
+                )
+                row.append(data[pos:stop].decode("utf8") if stop > pos else "")
+            if parent:
+                row.append(parents.get(i))
             if ncopy:
                 originals[row[0]] = row[1:]
             yield row

@@ -61,7 +61,10 @@ class Assets:
         stem, _, ext = name.rpartition(".")
         if name in AUDIO_FILES:
             files = self.cache.get(name, lambda: {name: read(AUDIO_FILES[name])})
-        elif stem in TIER_PACKS and ext in ("json", "bin"):
+        elif (stem in TIER_PACKS or stem == "firehawk_mount") and ext in (
+            "json",
+            "bin",
+        ):
             files = self.cache.get(stem, lambda: self.pack(stem))
         elif (
             stem.startswith("avatar-") and stem[7:] in LOOKS and ext in ("json", "bin")

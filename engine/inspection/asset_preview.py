@@ -197,7 +197,10 @@ def model_data(db, fid, parts, override, anim):
     for choice in choices:
         files = {k: v for k, v in choice["textures"].items() if k in used}
         if files:
-            variants.setdefault(tuple(files.items()), dict(choice, textures=files))
+            label = db.localized.displays.get(choice["display"])
+            variants.setdefault(
+                tuple(files.items()), dict(choice, textures=files, label=label)
+            )
     obj["clips"] = {
         k: v
         for k, v in obj["clips"].items()

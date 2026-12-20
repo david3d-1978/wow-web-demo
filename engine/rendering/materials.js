@@ -158,6 +158,8 @@ export function material(maps, tex, mode, fx, ambient, cast) {
         );
     };
   }
+  const layers = [fx.env, fx.overlay, fx.glow, fx.mask, fx.layer].filter((id) => id !== undefined);
+  if (layers.length) mat.userData.layers = layers.map((id) => maps[id]);
   return mat;
 }
 
