@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#090f17" />
+    <title>CASC Explorer · 魔兽世界资源浏览器</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/home.css" />
+    <link rel="stylesheet" href="/language.css" />
+    <script src="/home.js" type="module"></script>
+  </head>
+  <body>
+    <svg width="0" height="0" style="position: absolute" aria-hidden="true">
+      <defs>
+        <symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7" /></symbol>
+        <symbol id="shine" viewBox="0 0 24 24">
+          <path d="M9 4q1 8 8 9-7 1-8 9-1-8-8-9 7-1 8-9ZM18 1v8m-4-4h8m-3 11v5m-2.5-2.5h5" />
+        </symbol>
+        <symbol id="gem" viewBox="0 0 40 40">
+          <path
+            d="M20 1 37 10.5v19L20 39 3 29.5v-19Z M3 10.5 20 20l17-9.5M20 20v19M11 6l17 9.5v9l-8 4.5-9-5v-9l17-9"
+          />
+        </symbol>
+        <symbol id="crown" viewBox="0 0 32 32">
+          <path d="m3 9 7 5 6-10 6 10 7-5-3.5 14h-19Zm4 18h18m-9-14 2.5 3.5L16 20l-2.5-3.5Z" />
+          <circle cx="3" cy="7" r="1" />
+          <circle cx="29" cy="7" r="1" />
+        </symbol>
+        <symbol id="cube" viewBox="0 0 32 32">
+          <path d="m16 2 12 7v14l-12 7-12-7V9ZM4 9l12 7 12-7m-12 7v14M10 5.5l12 7v7" />
+        </symbol>
+        <symbol id="map" viewBox="0 0 32 32">
+          <path d="m3 7 8-4 10 4 8-4v22l-8 4-10-4-8 4ZM11 3v22M21 7v22" />
+        </symbol>
+      </defs>
+    </svg>
+    <div class="backdrop" aria-hidden="true">
+      <div id="panorama"></div>
+      <div id="motes"></div>
+    </div>
+    <header class="wrap">
+      <div class="brand">
+        <svg><use href="#gem" /></svg><b>CASC</b><span>Explorer</span>
+      </div>
+      <div class="connection"><i></i><span id="state">连接中</span><span id="version"></span></div>
+      <button type="button" id="motion" title="切换动态效果" aria-label="动态效果" aria-pressed="true">
+        <svg><use href="#shine" /></svg>
+      </button>
+      <button type="button" id="help" title="使用说明" aria-label="使用说明">
+        <svg viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="9.25" />
+          <path d="M9 9a3.1 3.1 0 1 1 5 2.4c-1.4.9-2 1.1-2 2.6M12 17v.2" />
+        </svg>
+      </button>
+    </header>
+    <main class="wrap">
+      <section class="hero">
+        <div class="eyebrow" lang="en">World of Warcraft</div>
+        <h1>魔兽世界资源浏览器</h1>
+        <div id="slides" aria-label="切换封面" role="group">
+          <button aria-label="光影之战" aria-pressed="true"></button>
+          <button aria-label="卡兹阿加" aria-pressed="false"></button>
+          <button aria-label="翡翠梦境" aria-pressed="false"></button>
+        </div>
+      </section>
+      <nav aria-label="主要功能">
+        <a href="/collections" style="--tone: 255 185 92; --focus: 12%" id="collections">
+          <div class="art" aria-hidden="true"><img data-file="4669853" alt="" /></div>
+          <div class="label">
+            <h2>
+              <svg><use href="#crown" /></svg>藏品
+            </h2>
+            <p>坐骑预览 · 套装试穿</p>
+          </div>
+          <span class="go"
+            ><svg><use href="#arrow" /></svg
+          ></span>
+        </a>
+        <a href="/resources" style="--tone: 187 154 255; --focus: 61%" id="resources">
+          <div class="art" aria-hidden="true"><img data-file="4566643" alt="" /></div>
+          <div class="label">
+            <h2>
+              <svg><use href="#cube" /></svg>资源浏览器
+            </h2>
+            <p>模型 · 贴图 · 动画 · 音频</p>
+          </div>
+          <span class="go"
+            ><svg><use href="#arrow" /></svg
+          ></span>
+        </a>
+        <a href="/maps" style="--tone: 94 214 240; --focus: 51%" id="maps">
+          <div class="art" aria-hidden="true"><img data-file="7488404" alt="" /></div>
+          <div class="label">
+            <h2>
+              <svg><use href="#map" /></svg>地图
+            </h2>
+            <p>地块浏览 · 自由飞行</p>
+          </div>
+          <span class="go"
+            ><svg><use href="#arrow" /></svg
+          ></span>
+        </a>
+      </nav>
+    </main>
+    <footer class="wrap" aria-hidden="true">
+      <span></span
+      ><svg viewBox="0 0 52 30">
+        <path d="M26 1 29 12 43 15 29 18 26 29 23 18 9 15 23 12Z M20 9l12 12M32 9 20 21" />
+        <circle cx="26" cy="15" r="8" />
+        <path d="m2 15 2-2 2 2-2 2zm44 0 2-2 2 2-2 2Z" /></svg
+      ><span></span>
+    </footer>
+    <dialog id="guide">
+      <form method="dialog"><button aria-label="关闭">×</button></form>
+      <h2>使用说明</h2>
+      <p><b>藏品</b>　按中文名查找坐骑，搭配骑手。切换至套装，可按职业、团本或代数试穿。</p>
+      <p>
+        <b>资源浏览器</b>　按 Ctrl + K 搜索名称、路径或 FileDataID。拖动旋转模型，滚轮缩放，按 F 重置视角。
+      </p>
+      <p><b>地图</b>　选择地图与地块，拖动转向，用 WASD 飞行，Q / E 下降或上升。点击模型查看资源引用。</p>
+      <small id="details">只读访问本机客户端，资源按需载入内存。</small>
+    </dialog>
+  </body>
+</html>

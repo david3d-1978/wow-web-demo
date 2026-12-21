@@ -614,6 +614,10 @@ async function start() {
     if (document.hidden) saveBeforeLeaving();
   });
   addEventListener('keydown', (e) => {
+    if (e.target === $('mountSearch') || e.target === $('mountType')) {
+      if (!e.isComposing && e.code === 'Escape') mounts.close();
+      return;
+    }
     if (e.target === $('weatherMode') && e.code !== 'Escape') return;
     if (e.ctrlKey && e.code === 'KeyM' && !e.altKey && !e.metaKey) {
       e.preventDefault();
@@ -997,7 +1001,7 @@ async function start() {
   }
   function camera() {
     const focus = p.clone();
-    focus.z += (human.mount ? 2.35 : 1.45) + (human.height - 2.1) * 0.65;
+    focus.z += (human.mount && human.mount.mode !== 'form' ? 2.35 : 1.45) + (human.height - 2.1) * 0.65;
     const elevation = Math.min(1.28, pitch + combatPitch);
     const v = new V(
       -Math.cos(view) * Math.cos(elevation),
@@ -1018,8 +1022,8 @@ async function start() {
     }
     // A tight wall can push the camera inside the player's cape or mount.
     const visible = d > (human.mount ? 1.9 : mine.passage.shown || world.inCave ? 1.85 : 1.05);
-    body.visible = visible;
-    if (human.gearGroup) human.gearGroup.visible = visible;
+    body.visible = visible && human.mount?.mode !== 'form';
+    if (human.gearGroup) human.gearGroup.visible = body.visible;
     if (mounts.activeRig) mounts.activeRig.mesh.visible = visible;
     if (human.flying) flights.bird.mesh.visible = visible;
     cam.position.copy(focus).addScaledVector(v, Math.max(0.04, d));

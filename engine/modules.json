@@ -4,6 +4,7 @@
   "engine/rendering/horizon.js",
   "engine/rendering/m2-layers.js",
   "engine/rendering/materials.js",
+  "engine/rendering/raid-sets.js",
   "engine/rendering/renderer.js",
   "engine/rendering/stream.js"
 ]

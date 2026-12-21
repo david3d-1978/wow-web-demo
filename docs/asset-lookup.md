@@ -89,7 +89,7 @@ rg -n 'emberBolt|fireball' public/ranged.js prepare.py
 
 在 [client.py](../engine/casc/client.py) 和 [archive.py](../engine/casc/archive.py) 中，这条查询分两步完成。
 
-1. 启动时，按 `WOW_HOME`、`wow.local.txt` 的顺序找到安装目录。解析 `.build.info` 中启用的正式服构建，按 Build Key 打开 `Data/config/前两位/接下来两位/完整键`。读取 `Data/data/*.idx`，加载 Encoding 和 Root。当前实现筛选包含 zhCN 的记录。
+1. 启动时，按 `WOW_HOME`、`wow.local.txt` 的顺序找到安装目录。解析 `.build.info` 中启用的正式服构建，按 Build Key 打开 `Data/config/前两位/接下来两位/完整键`。读取 `Data/data/*.idx`，加载 Encoding 和 Root。当前实现保留 zhCN、enUS、enGB 相关记录，按文本语言和本地数据可用性选择。详见[客户端语言和回退规则](client-locales.md)。
 2. 查询时，`Index.locate(fid)` 在 Root 中查内容键 CKey，`resolve()` 在 Encoding 中找本地可用的编码键 EKey，`archive()` 用编码键前 9 字节匹配本地索引，返回位置记录。最后由 `read_pos()` 处理 BLTE 数据块。
 
 项目把位置记录的前 5 字节按大端读成 `loc`。卷号是 `loc >> 30`，偏移是 `loc & 0x3fffffff`，其余 4 字节按小端读取记录长度。日常开发直接用 `casc.read(fid)` 即可。具体卷号和偏移只在排查本机读取错误时有用。

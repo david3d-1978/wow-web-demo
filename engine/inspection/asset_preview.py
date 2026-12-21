@@ -9,8 +9,12 @@ from engine.inspection.asset_catalog import available, locate, uints
 from engine.casc.archive import chunks, read
 from engine.inspection.creature_match import candidates, mesh_info, folders, SLOTS
 from engine.inspection.creature_skins import display_index
+from engine.inspection.mount_catalog import mount_mode, mount_pose
+from engine.inspection.mount_customization import customization
+from engine.inspection.mount_preview import resolve_actions, saddle
+from engine.assets import equipment
 from engine.assets.equipment import MOUNTS
-from engine.assets import prepare as p
+from engine.assets import prepare as p, raid_sets
 
 BODIES = {data[0]: key for key, data in p.AVATARS.items()}
 CUSTOM = {data["model"]: key for key, data in p.LOOKS.items()}
@@ -97,11 +101,14 @@ def colors(db, fid, parts, override, mesh=None):
     return skins, slots, choices
 
 
-def sequences(parts, requested):
+def sequences(parts, requested, *, ride=None, rider=False):
     sk = dict(chunks(read(p.u(parts["SKID"])), False)) if parts.get("SKID") else None
     src = sk or parts
     m = src["SKS1"] if sk else parts["MD21"]
     count, offset = p.pair(m, 8 if sk else 28)
+    if ride is not None:
+        ride["actions"] = resolve_actions(m, offset, count)
+        ride["skel"] = sk
     extern = {
         (a, v): f for a, v, f in struct.iter_unpack("<HHI", src.get("AFID", b"")) if f
     }
@@ -120,8 +127,14 @@ def sequences(parts, requested):
                 embedded.setdefault(sid, i)
     if requested:
         raise ValueError("此动画不在所选模型的 AFID 中")
+    if rider:
+        if 91 not in embedded:
+            raise ValueError("当前角色没有可用的骑乘姿势")
+        return {embedded[k]: 0 for k in (0, 15, 91, 484, 806) if k in embedded}
     # Prefer common locomotion clips when the client has hundreds of actions.
-    chosen = {embedded[sid]: 0 for sid in sorted(embedded)[:64]}
+    priority = set(ride["actions"].values()) if ride else set()
+    ordered = sorted(embedded, key=lambda sid: (sid not in priority, sid))
+    chosen = {embedded[sid]: 0 for sid in ordered[:64]}
     # Some effects only exist on variants (e.g. Treasure Goblin's deaths).
     # Don't fetch unrelated clips or displace the normal locomotion set.
     if variants and len(chosen) < 64:
@@ -144,11 +157,45 @@ def sequences(parts, requested):
     return chosen
 
 
-def model_data(db, fid, parts, override, anim):
+def model_data(
+    db, fid, parts, override, anim, *, rider=False, display=0, fitting=False
+):
     mesh = mesh_info(parts)
     mesh[0].update(creature_effects.effect_slots(parts["MD21"]).intersection(SLOTS))
-    skins, slots, choices = colors(db, fid, parts, override, mesh)
-    chosen = sequences(parts, anim)
+    mounts = db.localized.mounts.get(fid) if not (anim or rider) else None
+    ride = {} if mounts else None
+    if display:
+        if not mounts or display not in mounts:
+            raise ValueError("坐骑展示记录与模型不匹配")
+        # One file can have many colorways, including duplicate display rows.
+        textures = mounts[display]["textures"]
+        override = {**{k: v for k, v in zip(SLOTS, textures) if v}, **override}
+    variant = (
+        mounts.get(display) if display else next(iter((mounts or {}).values()), None)
+    )
+    custom = customization(variant["extra"]) if variant else None
+    if custom:
+        # Unlike ordinary creature palettes these choices also change the
+        # mesh. Don't infer a skin from the first file in the directory.
+        skins = {-1: 1, **custom["textures"], **override}
+        choices = []
+        slots = [
+            dict(
+                slot=k, id=skins.get(k), source="手动" if k in override else "DB2 定制"
+            )
+            for k in sorted(mesh[0])
+            if skins.get(k)
+        ]
+    else:
+        skins, slots, choices = colors(db, fid, parts, override, mesh)
+    if display and not custom:
+        for item in slots:
+            if (
+                item["slot"] in SLOTS
+                and item["id"] == textures[SLOTS.index(item["slot"])]
+            ):
+                item["source"] = "DB2"
+    chosen = sequences(parts, anim, ride=ride, rider=rider)
     # Missing replacements are previewed in neutral grey, never as another file.
     for key in ("neutral", "opaque-neutral", "mask-neutral"):
         p.textures[key] = len(p.textures)
@@ -156,7 +203,36 @@ def model_data(db, fid, parts, override, anim):
         if not available(tex):
             for key in (tex, f"opaque-{tex}", f"mask-{tex}"):
                 p.textures[key] = p.textures["neutral"]
-    obj = p.model(fid, skins, custom=fid in CUSTOM, preview=chosen)
+    obj = p.model(
+        fid,
+        skins,
+        custom=fid in CUSTOM,
+        preview=chosen,
+        geosets=custom and custom["geosets"],
+    )
+    if rider or fitting:
+        # Shared sockets and closed-finger rotations for independently loaded
+        # weapons. Preserve all other tracks, including the mounted posture.
+        m = parts["MD21"]
+        if "sockets" not in obj:
+            obj["sockets"] = dict(
+                struct.unpack_from("<IH", m, p.u(m, 244) + 40 * i)
+                for i in range(p.u(m, 240))
+            )
+        keys = obj.pop("fingerKeys", None) or p.table(m, 52, "h")[8:18].tolist()
+        hand = {i: (1 if n < 5 else 2) for n, i in enumerate(keys) if i >= 0}
+        for i, bone in enumerate(obj["bones"]):
+            if bone[0] in hand:
+                hand[i] = hand[bone[0]]
+        grip = obj["clips"].get(15)
+        if grip:
+            obj["grip"] = [
+                [hand[i], i, values]
+                for i, channel, _, values, *_ in grip[1]
+                if i in hand and channel == 1
+            ]
+        if rider:
+            obj["clips"].pop(15, None)
     if fid in p.PLAYERS:
         style = 2 if fid in CUSTOM else p.AVATARS[BODIES[fid]][5]
         keep = {
@@ -172,6 +248,8 @@ def model_data(db, fid, parts, override, anim):
             2201,
             2301,
         }
+        if fitting:
+            keep.update((1, 403, 503, 1302, 1502, 2002))
         obj["parts"] = [part for part in obj["parts"] if part[4].get("geoset") in keep]
     used = {part[4]["textureType"] for part in obj["parts"]}
     used.update(part[4].get("glowType") for part in obj["parts"])
@@ -207,7 +285,19 @@ def model_data(db, fid, parts, override, anim):
         if v[0] > 0
         and (v[1] or obj["emitters"] or obj["ribbons"] or obj["uvAnimations"])
     }
+    if ride is not None:
+        ride["seat"] = saddle(parts["MD21"], ride.pop("skel"), obj["bones"])
+        ride["riders"] = {key: look["model"] for key, look in p.LOOKS.items()}
+        ride["variants"] = mounts
+        ride["mode"] = mount_mode(fid)
+        ride["pose"] = mount_pose(fid)
+        if custom:
+            ride["customization"] = custom
+        ride["actions"] = {
+            name: id for name, id in ride["actions"].items() if id in obj["clips"]
+        }
     return dict(
+        ride=ride,
         actor=obj,
         palettes=list(variants.values()),
         slots=[s for s in slots if s["slot"] in used],
@@ -238,26 +328,105 @@ def building(fid, parts, group):
     )
 
 
-def preview(db, fid, group=0, anim=0, override=()):
+def preview(db, fid, group=0, anim=0, override=(), *, rider=False, display=0, raid=0):
+    if raid and (
+        fid not in CUSTOM
+        or group
+        or anim
+        or override
+        or display
+        or raid not in raid_sets.sets()
+    ):
+        raise ValueError("无效的套装预览")
+    if rider and (fid not in CUSTOM or group or anim or override or display):
+        raise ValueError("骑手参数无效")
     locate(fid)
     with p.pack_lock:
         try:
             data = read(fid)
             if data[:4] == b"MD21":
                 result = model_data(
-                    db, fid, dict(chunks(data, False)), dict(override), anim
+                    db,
+                    fid,
+                    dict(chunks(data, False)),
+                    dict(override),
+                    anim,
+                    rider=rider,
+                    display=display,
+                    fitting=bool(raid),
                 )
+                if raid:
+                    result["outfit"] = raid_sets.outfit(raid, CUSTOM[fid])
             elif data[:4] == b"REVM":
                 result = building(fid, dict(chunks(data)), group)
             else:
                 raise ValueError("选择 M2 模型或 WMO 建筑后可进行三维预览")
-            result["textures"] = [
-                key if slot == i else "neutral"
-                for i, (key, slot) in enumerate(p.textures.items())
-            ]
-            header = json.dumps(result, separators=(",", ":"), allow_nan=False).encode()
-            header += b" " * (-len(header) % 4)
-            return struct.pack("<I", len(header)) + header + p.blob
+            return _packet(result)
+        finally:
+            p.blob.clear()
+            p.textures.clear()
+
+
+def _packet(result):
+    result["textures"] = [
+        key if slot == i else "neutral"
+        for i, (key, slot) in enumerate(p.textures.items())
+    ]
+    header = json.dumps(result, separators=(",", ":"), allow_nan=False).encode()
+    header += b" " * (-len(header) % 4)
+    return struct.pack("<I", len(header)) + header + p.blob
+
+
+def _armory():
+    # Match the game's equipment names, handedness and calibrated M2 scales.
+    kinds = {
+        item: kind
+        for kind, keys in equipment.WEAPON_KINDS.items()
+        for item in keys.split()
+    }
+    titles = {key: name for key, name, *_ in equipment.ITEMS}
+    titles.update({key: name for key, _, name, *_ in equipment.MINE_ITEMS})
+    for key, name, kind, *_ in equipment.class_gear.WEAPONS:
+        kinds[key] = kind
+        titles[key] = name
+    icons = {key: icon for key, _, _, icon, *_ in equipment.ITEMS}
+    icons.update({key: icon for key, _, _, _, icon, *_ in equipment.MINE_ITEMS})
+    icons.update(
+        {
+            key: equipment.class_gear.ICONS[kind]
+            for key, _, kind, *_ in equipment.class_gear.WEAPONS
+        }
+    )
+    for slot, fid, texture, scale, key in MOUNTS:
+        if slot not in (0, 1, 2):
+            continue
+        kind = kinds[key] if slot else "shield"
+        yield (
+            key,
+            dict(
+                id=key,
+                name=titles[key],
+                icon=icons[key],
+                kind=kind,
+                slot=slot,
+                file=fid,
+                texture=texture,
+                scale=scale,
+                twoHand=kind not in ("shield", "sword", "axe", "mace", "wand"),
+            ),
+        )
+
+
+ARMORY = dict(_armory())
+
+
+def weapon(key):
+    spec = ARMORY[key]
+    with p.pack_lock:
+        try:
+            model = p.model(spec["file"], {2: spec["texture"]}, equipment=True)
+            model["file"] = spec["file"]
+            return _packet(dict(weapon=model))
         finally:
             p.blob.clear()
             p.textures.clear()

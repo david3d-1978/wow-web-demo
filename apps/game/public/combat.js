@@ -851,7 +851,11 @@ export function makeCombat({ human, animals, world, cam, spawn, notice, activate
     animate(
       human,
       dt,
-      human.mount ? 91 : base === 0 && (enemy || animals.some((a) => a.hostile)) ? human.stance[1] : base,
+      human.mount
+        ? (human.mount.posture ?? 91)
+        : base === 0 && (enemy || animals.some((a) => a.hostile))
+          ? human.stance[1]
+          : base,
     );
     if (human.mount || human.animation === 61 || human.handsHidden) {
       human.handsHidden = !!human.mount || human.animation === 61;

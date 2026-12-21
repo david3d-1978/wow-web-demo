@@ -11,20 +11,37 @@ from threading import BoundedSemaphore
 from urllib.parse import urlsplit, parse_qs
 
 from engine import ROOT
+from engine.inspection.english_names import labels
 from engine.inspection.asset_catalog import Catalog, TYPES, inspect_file, locate
-from engine.inspection.asset_preview import preview, body_image
+from engine.inspection.asset_preview import preview, body_image, ARMORY, weapon
 from .asset_maps import Maps, texture_batch
 from engine.casc.cache import ByteLRU
-from engine.casc.archive import build, game, read
+from engine.casc.archive import build, game, read, index
 from engine.formats.blp import decode_blp
 from engine.assets.prepare import webp
+from engine.assets import raid_sets
 from engine.formats.binary import u
 from engine.casc.client import locate as client_info
 
 FILES = {
-    "/": "apps/asset-browser/public/index.html",
+    "/language.js": "apps/asset-browser/public/language.js",
+    "/english.js": "apps/asset-browser/public/english.js",
+    "/language.css": "apps/asset-browser/public/language.css",
+    "/": "apps/asset-browser/public/home.html",
+    "/home.css": "apps/asset-browser/public/home.css",
+    "/home.js": "apps/asset-browser/public/home.js",
+    "/section.css": "apps/asset-browser/public/section.css",
+    "/collections": "apps/asset-browser/public/index.html",
+    "/resources": "apps/asset-browser/public/index.html",
+    "/maps": "apps/asset-browser/public/index.html",
     "/style.css": "apps/asset-browser/public/style.css",
     "/app.js": "apps/asset-browser/public/app.js",
+    "/sets.html": "apps/asset-browser/public/sets.html",
+    "/sets.js": "apps/asset-browser/public/sets.js",
+    "/sets.css": "apps/asset-browser/public/sets.css",
+    "/gear-controls.js": "apps/asset-browser/public/gear-controls.js",
+    "/fitting.js": "apps/asset-browser/public/fitting.js",
+    "/model-data.js": "apps/asset-browser/public/model-data.js",
     "/viewer.js": "apps/asset-browser/public/viewer.js",
     "/map.js": "apps/asset-browser/public/map.js",
     "/map.css": "apps/asset-browser/public/map.css",
@@ -61,25 +78,35 @@ def image(fid, mode, limit=None):
     raw = read(fid)
     if raw[:4] != b"BLP2" or u(raw, 12) * u(raw, 16) > 4096**2:
         raise ValueError("仅预览不超过 1600 万像素的 BLP2 贴图")
-    limit = limit or {"thumb": 96, "full": 4096, "rgb": 4096, "alpha": 4096}.get(
-        mode, 1024
-    )
+    limit = limit or {
+        "thumb": 96,
+        "cover": 2048,
+        "full": 4096,
+        "rgb": 4096,
+        "alpha": 4096,
+    }.get(mode, 1024)
     im = decode_blp(raw, limit)
     if mode in ("opaque", "rgb"):
         im = im.convert("RGB")
     if mode in ("mask", "alpha"):
         im = im.convert("RGBA").getchannel("A")
     im.thumbnail((limit, limit))
+    if mode == "cover":
+        return webp(im, quality=92)
     return webp(im, lossless=True, exact=True)
 
 
 class Browser:
     def __init__(self, path, budget):
         self.db = Catalog(path)
+        self.db.alternate = self.translations
         self.maps = Maps(self.db)
         self.cache = ByteLRU(budget * 1024**2)
         self.workers = BoundedSemaphore(5)
         self.version = client_info(str(game))[2]
+
+    def translations(self, large):
+        return labels(self.version, large, self.db if large else None)
 
     def cached(self, key, create):
         def work():
@@ -93,6 +120,8 @@ class Browser:
         if path == "/api/status":
             return dict(
                 version=self.version,
+                locale=index.locale,
+                locales=index.locales,
                 build=build,
                 names=len(db.ids),
                 hasList=db.has_list,
@@ -101,12 +130,27 @@ class Browser:
         page = int(args.get("page", "0"))
         if not 0 <= page <= 10000:
             raise ValueError("页码无效")
+        if path == "/api/locale":
+            large = args.get("assets") == "1"
+            return dict(names=self.translations(large))
+        if path == "/api/raids":
+            return dict(raid_sets.journal(), weapons=list(ARMORY.values()))
+        if path == "/api/weapon":
+            key = args.get("key", "")
+            if key not in ARMORY:
+                raise ValueError("无效的武器或盾牌")
+            return "application/octet-stream", self.cached(
+                ("weapon", key), lambda: weapon(key)
+            )
         if path == "/api/search":
             kind = args.get("type", "all")
             query = args.get("q", "").strip()
             if kind not in TYPES or len(query) > 180:
                 raise ValueError("搜索条件无效")
-            return db.search(query, kind, page)
+            alternate = args.get("lang") == (
+                "en" if index.locale == "zhCN" else "zh-CN"
+            )
+            return db.search(query, kind, page, alternate)
         if path == "/api/map-textures":
             size = 128 if args.get("dense") == "1" else 256
             return "application/octet-stream", texture_batch(
@@ -158,15 +202,29 @@ class Browser:
                 if not 0 < kind < 256:
                     raise ValueError("纹理类型无效")
                 locate(texture)
-            key = ("model", fid, group, anim, override)
+            rider = args.get("rider") == "1"
+            display = int(args.get("mount", 0))
+            raid = int(args.get("raid", 0))
+            key = ("model", fid, group, anim, override, rider, display, raid)
             return "application/octet-stream", self.cached(
-                key, lambda: preview(db, fid, group, anim, override)
+                key,
+                lambda: preview(
+                    db,
+                    fid,
+                    group,
+                    anim,
+                    override,
+                    rider=rider,
+                    display=display,
+                    raid=raid,
+                ),
             )
         if path == "/api/texture":
             mode = args.get("mode", "full")
             if mode not in (
                 "full",
                 "thumb",
+                "cover",
                 "body",
                 "rgb",
                 "alpha",
@@ -237,9 +295,11 @@ class Handler(BaseHTTPRequestHandler):
                         if file.suffix == ".js"
                         else mimetypes.guess_type(file)[0]
                     )
-                    return self.send_data(
-                        200, mime + "; charset=utf-8", file.read_bytes()
-                    )
+                    body = file.read_bytes()
+                    if file.suffix == ".html":
+                        tag = f'<html data-client="{index.locale}" data-bilingual="{int(len(index.locales) > 1)}" '
+                        body = body.replace(b"<html ", tag.encode("ascii"), 1)
+                    return self.send_data(200, mime + "; charset=utf-8", body)
                 if not url.path.startswith("/api/"):
                     raise FileNotFoundError()
                 query = {

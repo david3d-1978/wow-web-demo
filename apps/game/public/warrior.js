@@ -1,5 +1,5 @@
 import { classes, techniques, usesBow } from './classes.js';
-import { horses, collected, speedText } from './mount-data.js';
+import { horses, collected, speedText, journalID } from './mount-data.js';
 import { sunder, sunderThreat } from './might.js';
 import { trainRanged } from './ranged.js';
 import { special, modifySkill, schoolFor } from './talent-data.js';
@@ -245,11 +245,18 @@ export function actionBar(activate, audio) {
   }
   const known = new Map(),
     rides = new Map();
+  let catalog = new Map();
   const lookup = (id) => known.get(id) ?? rides.get(id);
   function sync(newSkills = []) {
     known.clear();
     rides.clear();
-    for (const h of horses)
+    // The bar initializes before the lazy journal request. Preserve saved
+    // slots while names and icons are in flight or the client is offline.
+    const saved = Array.isArray(state.collectedMounts) ? state.collectedMounts.filter(journalID) : [];
+    const restored = saved.map(
+      (id) => catalog.get(id) ?? { id, label: '坐骑', icon: 'bayHorse', speed: 2 },
+    );
+    for (const h of [...horses, ...restored])
       if (collected(state, h.id))
         rides.set(h.id, {
           ...h,
@@ -336,9 +343,8 @@ export function actionBar(activate, audio) {
       btn.innerHTML =
         '<span class="icon"><i></i><b></b><kbd>' +
         hotkeys[i] +
-        '</kbd></span><span class="caption">' +
-        (a?.label ?? '') +
-        '</span>';
+        '</kbd></span><span class="caption"></span>';
+      btn.querySelector('.caption').textContent = a?.label ?? '';
       btn.ondragover = (e) => {
         if (drag) e.preventDefault();
       };
@@ -411,6 +417,10 @@ export function actionBar(activate, audio) {
   return {
     init,
     sync,
+    setMountCatalog(entries) {
+      catalog = entries;
+      sync();
+    },
     bindDrag,
     known,
     refresh,

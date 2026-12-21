@@ -13,8 +13,11 @@ import numpy as np
 
 from engine.casc.archive import EncryptedResource, chunks, index, read
 from engine.inspection.creature_skins import display_index
+from engine.inspection.mount_catalog import mount_mode
+from engine.inspection.mount_customization import customization
 from engine.inspection.listfile import rows
 from engine.inspection.localized import HAN, Localized
+from engine.casc.locales import BITS
 from engine.formats.binary import pair, u
 
 from engine import ROOT
@@ -64,6 +67,7 @@ ALIASES = {
 }
 TYPES = {
     "all": (),
+    "mount": (".m2",),
     "m2": (".m2",),
     "wmo": (".wmo",),
     "blp": (".blp",),
@@ -91,6 +95,44 @@ def uints(data):
     return [x for (x,) in struct.iter_unpack("<I", data) if x]
 
 
+class NameIndex:
+    """Many texture and mesh IDs share an identical group of display names."""
+
+    def __init__(self, files):
+        groups = {}
+        self.ids = np.fromiter(files, dtype="u4", count=len(files))
+        self.groups = np.fromiter(
+            (groups.setdefault(names, len(groups)) for _, names in files.values()),
+            dtype="u4",
+            count=len(files),
+        )
+        self.originals = tuple(groups)
+        self.primary = tuple("\n".join(group).casefold().encode() for group in groups)
+        self.secondary = None
+
+    def matches(self, terms, translations, large):
+        if self.secondary is None and (translations or large):
+            self.secondary = tuple(
+                "\n".join(
+                    filter(None, (translations.get(n) or large.get(n) for n in group))
+                )
+                .casefold()
+                .encode()
+                for group in self.originals
+            )
+        pools = [self.primary]
+        if self.secondary and (translations or large):
+            pools.append(self.secondary)
+        hit = np.zeros(len(self.primary), dtype=bool)
+        for term in terms:
+            word = term.encode()
+            for pool in pools:
+                hit |= np.fromiter(
+                    (word in text for text in pool), dtype=bool, count=len(pool)
+                )
+        return self.ids[hit[self.groups]].tolist()
+
+
 class Catalog:
     def __init__(self, path=None):
         path = (
@@ -112,7 +154,10 @@ class Catalog:
         self.has_list = bool(path)
         # One lowercase path buffer plus compact offsets. Keep only this build's IDs.
         local = np.zeros(int(index.ids[-1]) + 1, dtype=np.bool_)
-        local[index.ids] = True
+        languages = sum(BITS[lang] for lang in index.locales)
+        if languages & 6:
+            languages |= 6  # Either English region can fall back to the other.
+        local[index.ids[(index.masks & languages) != 0]] = True
         self.paths = bytearray()
         self.offsets = array("I")
         self.ids = array("I")
@@ -131,6 +176,8 @@ class Catalog:
             self.keys = self.keys[self.order]
         self.seen = OrderedDict()
         self.lock = Lock()
+        self.alternate = None
+        self._names = None
         self._localized = None
         self._locale_lock = Lock()
 
@@ -161,7 +208,12 @@ class Catalog:
             area = self.localized.maps.get(path.split("/", 3)[2])
             if area:
                 names = (area,)
+        if index.locale != "zhCN" and names:
+            label = names[0]
         data = dict(id=fid, path=path, label=label or (names[0] if names else ""))
+        if fid in self.localized.mounts:
+            data["mount"] = True
+            data["mountMode"] = mount_mode(fid)
         if index.encrypted(fid):
             data["encrypted"] = True
         if kind and not path:
@@ -190,9 +242,37 @@ class Catalog:
             yield self.ids[i], self.at(i)
             offset = self.offsets[i + 1]
 
+    def search_mounts(self, terms, page, translations):
+        # A model may represent many distinct mounts. Keep display IDs for
+        # navigation even if the ordinary palette list merges equal textures.
+        hits = []
+        start = 32 * page
+        mounts = self.localized.mounts
+        featured = (514089, 124298, 125614, 340846)
+        for fid in sorted(
+            mounts, key=lambda k: featured.index(k) if k in featured else len(featured)
+        ):
+            path = self.name(fid)
+            base = f"{fid} {path} {ALIASES.get(fid, ('',))[0]}".casefold()
+            for display, record in mounts[fid].items():
+                for name in record["names"]:
+                    text = f"{base} {display} {name.casefold()} {translations.get(name, '').casefold()}"
+                    if all(t in text for t in terms) and (path or available(fid)):
+                        hits.append((fid, display, name))
+        results = [
+            dict(**self.entry(fid), mountDisplay=display, match=name)
+            for fid, display, name in hits[start : start + 32]
+        ]
+        return dict(results=results, more=len(hits) > start + 32, total=len(hits))
+
     @lru_cache(maxsize=64)
-    def search(self, q, kind, page):
+    def search(self, q, kind, page, alternate=False):
         terms = q.casefold().replace("\\", "/").split()
+        translations = (
+            self.alternate(False) if alternate and terms and self.alternate else {}
+        )
+        if kind == "mount":
+            return self.search_mounts(terms, page, translations)
         suffix = TYPES[kind]
         if q.isascii() and q.isdecimal():
             fid = int(q)
@@ -205,11 +285,22 @@ class Catalog:
         end = (page + 1) * limit
         chinese = [w for w in terms if HAN.search(w)]
 
+        large = self.alternate(True) if alternate and terms and self.alternate else {}
+
+        def searchable(name):
+            alias = translations.get(name) or large.get(name)
+            return (name + " " + alias if alias else name).casefold()
+
         def add(fid, path, names=(), ext=""):
             if fid in known or (suffix and not (path or "." + ext).endswith(suffix)):
                 return
             match = next(
-                (n for n in names if all(w in n or w in path for w in terms)), None
+                (
+                    n
+                    for n in names
+                    if all(w in searchable(n) or w in path for w in terms)
+                ),
+                None,
             )
             if not match and not all(w in path for w in terms):
                 return
@@ -225,22 +316,33 @@ class Catalog:
 
         for fid, (label, path) in FEATURED.items():
             add(fid, path, (label,))
-        if chinese:
+        if terms and (
+            chinese
+            or (
+                (index.locale != "zhCN" or translations or large)
+                and "/" not in q
+                and "." not in q
+            )
+        ):
             localized = self.localized
             for fid, (label, ext) in ALIASES.items():
                 add(fid, self.name(fid), (label,), ext)
-            for fid, (ext, names) in localized.files.items():
+            with self._locale_lock:
+                if self._names is None:
+                    self._names = NameIndex(localized.files)
+                candidates = self._names.matches(chinese or terms, translations, large)
+            for fid in candidates:
+                ext, names = localized.files[fid]
                 if len(known) > end:
                     break
                 if suffix and "." + ext not in suffix:
                     continue
-                if any(chinese[0] in n for n in names):
-                    add(fid, self.name(fid), names, ext)
+                add(fid, self.name(fid), names, ext)
             if len(known) <= end and kind in ("all", "map"):
                 areas = {
                     k: v
                     for k, v in localized.maps.items()
-                    if all(w in v for w in chinese)
+                    if all(w in searchable(v) for w in terms)
                 }
                 if areas:
                     for fid, path in self.matches("world/maps/"):
@@ -251,7 +353,7 @@ class Catalog:
                                 add(fid, path, (area,))
                                 if len(known) > end:
                                     break
-        elif terms or suffix:
+        if not chinese and (terms or suffix) and len(known) <= end:
             # For single-type browsing scan the extension, not every path in Python.
             needle = (
                 max(terms, key=len)
@@ -401,6 +503,11 @@ def inspect_file(catalog, fid):
         return dict(**data, type=kind, size=None, count=len(refs))
     kind = file_type(data["path"], buf)
     refs = references(fid, buf)
+    if kind == "m2" and data.get("mount"):
+        for display, record in catalog.localized.mounts[fid].items():
+            if custom := customization(record["extra"]):
+                for slot, file in custom["textures"].items():
+                    refs.setdefault(file, f"DB2 定制 · {display} · 类型 {slot}")
     if kind == "blp":
         w, h = pair(buf, 12)
         data.update(width=w, height=h, alpha=buf[9])

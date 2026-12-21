@@ -7,6 +7,8 @@
     <link rel="icon" href="data:," />
     <link rel="stylesheet" href="/style.css" />
     <link rel="stylesheet" href="/map.css" />
+    <link rel="stylesheet" href="/section.css" />
+    <link rel="stylesheet" href="/language.css" />
     <script type="importmap">
       { "imports": { "three": "/three/three.module.js" } }
     </script>
@@ -14,7 +16,23 @@
   </head>
   <body>
     <header>
-      <div class="brand"><i data-icon="logo"></i><b>CASC</b><span>资源浏览器</span></div>
+      <a class="brand" href="/" aria-label="返回首页" title="返回首页"
+        ><svg
+          viewBox="0 0 24 24"
+          width="18"
+          height="18"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          aria-hidden="true"
+        >
+          <path d="m15 5-7 7 7 7" /></svg
+        ><b>CASC</b><span id="sectionName">资源浏览器</span></a
+      >
+      <nav hidden id="collectionTabs" aria-label="藏品">
+        <a id="mountMode" aria-current="page" href="/collections">坐骑</a
+        ><a id="setsMode" href="/sets.html">套装</a>
+      </nav>
       <form id="search">
         <i data-icon="search"></i
         ><input
@@ -24,14 +42,13 @@
           placeholder="搜索中文名、路径或 FileDataID"
         /><kbd>Ctrl K</kbd><button type="reset" data-icon="close" title="清空搜索" hidden></button>
       </form>
-      <button id="mapMode"><i data-icon="map"></i>地图预览</button>
       <div id="status"><i></i><span>连接中</span><small></small></div>
       <button id="help" title="使用说明" data-icon="help"></button>
     </header>
     <main>
       <aside id="library">
         <div class="bar">
-          <h2>资源列表</h2>
+          <h2 id="listTitle">资源列表</h2>
           <button id="favs" title="仅看收藏" aria-pressed="false"><i data-icon="star"></i>收藏</button>
         </div>
         <nav id="filters" aria-label="文件类型"></nav>
@@ -44,7 +61,6 @@
       <aside id="mapPanel" hidden>
         <div class="bar">
           <h2><i data-icon="map"></i>地图导航</h2>
-          <button id="libraryMode" title="返回资源列表">资源列表 <i data-icon="right"></i></button>
         </div>
         <section>
           <label for="mapChoice">地图 <small id="mapCount"></small></label>
@@ -94,7 +110,13 @@
             <button title="自动旋转" data-icon="spin" id="spin" aria-pressed="false"></button>
             <button title="网格" data-icon="grid" id="grid" aria-pressed="true"></button>
             <button title="线框" data-icon="mesh" id="wire" aria-pressed="false"></button>
-            <button title="粒子与飘带特效" data-icon="sparks" id="particles" aria-pressed="true" hidden></button>
+            <button
+              title="粒子与飘带特效"
+              data-icon="sparks"
+              id="particles"
+              aria-pressed="true"
+              hidden
+            ></button>
             <button title="展开 / 收起预览" data-icon="expand" id="expand"></button>
           </div>
           <div id="picture" hidden><img id="image" alt="贴图预览" draggable="false" /></div>
@@ -120,6 +142,32 @@
             <option value="110">快速</option>
           </select>
         </div>
+        <section id="ride" aria-label="坐骑预览" hidden>
+          <div class="rider">
+            <label><input type="checkbox" id="rideShow" />显示骑手</label>
+            <select id="rideRace" aria-label="骑手种族">
+              <option value="human">人类</option>
+              <option value="bloodElf">血精灵</option>
+              <option value="dwarf">矮人</option>
+              <option value="nightElf">暗夜精灵</option>
+              <option value="orc">兽人</option>
+              <option value="undead">亡灵</option>
+            </select>
+            <select id="rideSex" aria-label="骑手性别">
+              <option value="Male">男</option>
+              <option value="Female">女</option>
+            </select>
+            <select id="ridePose" aria-label="骑乘姿势">
+              <option value="auto">自动姿势</option>
+              <option value="91">骑跨</option>
+              <option value="484">后仰</option>
+              <option value="806">机车</option>
+              <option value="0">站姿</option>
+            </select>
+            <small id="rideStatus" role="status"></small>
+          </div>
+          <div id="rideActions" aria-label="坐骑动作"></div>
+        </section>
         <div id="transport" hidden>
           <button id="play" title="播放 / 暂停 (空格)" data-icon="play"></button>
           <select id="animation" aria-label="动画"></select>
@@ -158,6 +206,27 @@
           <small id="skinSource"></small>
         </section>
         <div id="properties">
+          <section id="riderGear" hidden aria-label="骑手试穿">
+            <div class="outfitTitle">
+              <b>骑手装备</b><label><input id="rideHelm" type="checkbox" checked /> 头盔</label
+              ><button id="clearLook">清空</button>
+            </div>
+            <div class="gearOptions">
+              <select id="rideClass" aria-label="套装职业"></select
+              ><select id="rideQuality" aria-label="套装版本"></select>
+            </div>
+            <select id="rideTier" aria-label="骑手套装"></select>
+            <div class="handSlots">
+              <label
+                ><span>主手</span>
+                <div><img hidden alt="" /><select id="mainHand" aria-label="主手武器"></select></div
+              ></label>
+              <label
+                ><span>副手</span>
+                <div><img hidden alt="" /><select id="offHand" aria-label="副手武器或盾牌"></select></div
+              ></label>
+            </div>
+          </section>
           <dl id="meta"></dl>
           <div id="slots"></div>
         </div>
@@ -174,10 +243,14 @@
       <h2>CASC 资源浏览器</h2>
       <p>
         输入文件名、路径关键词或十进制 ID。多个词用空格分开，例如
-        <code>creature/wolf/ timber</code>。可以用中文名搜索，如 <code>堕落火鹰</code>。共用模型的其他名字可在详情中展开。
+        <code>creature/wolf/ timber</code>。可以用中文名搜索，如
+        <code>堕落火鹰</code>。共用模型的其他名字可在详情中展开。
+      </p>
+      <p id="rideHelp" hidden>
+        按中文名搜索坐骑，选择骑手种族和性别。在右侧「骑手装备」可搭配套装、武器和盾牌。用「套装」切换到人物近景，点击「试骑坐骑」带回当前搭配。点击起飞后进入飞行，点击降落后回到站立。灰色动作表示当前模型没有相应片段。
       </p>
       <p>左键旋转，右键平移，滚轮缩放。按 F 重置视角，空格控制播放。点右侧引用可跳转，顶部箭头返回。</p>
-      <p>
+      <p id="mapHelp" hidden>
         地图预览中拖动鼠标转向，WASD 飞行，Q / E 下降或上升，Shift 加速，滚轮推进，F
         复位。点击模型查看引用，点「预览模型」单独打开。地块格子支持悬停预览和点击跳转。
       </p>

@@ -1,10 +1,10 @@
 import * as T from 'three';
 import { OrbitControls } from '/three/OrbitControls.js';
-import { assetPack } from '/engine/rendering/renderer.js';
+import { resources } from './model-data.js';
+import { fitAvatar } from './fitting.js';
 import { meshEffects, modelEffects } from '/engine/animation/model-effects.js';
 
 const $ = (id) => document.getElementById(id);
-const textureLoader = new T.TextureLoader();
 
 // Spread only bright visible pixels, so the glow respects mesh occlusion.
 // Blur at quarter resolution and keep the studio's transparent background.
@@ -89,47 +89,6 @@ function particleBloom(renderer, emitters) {
   };
 }
 
-// The converter deduplicates by BLP ID. Two independently switchable slots
-// can share a BLP in one display and diverge in another.
-function skinBindings(data) {
-  if (!data.palettes?.length) return [];
-  const variable = data.palettes[0].textures;
-  const textures = [],
-    lookup = new Map(),
-    bindings = [];
-  function bind(target, key, slot) {
-    const index = target[key];
-    if (index === undefined) return;
-    const replaceable = slot in variable;
-    const id = (replaceable ? slot : 'fixed') + '/' + index;
-    if (!lookup.has(id)) {
-      const value = data.textures[index],
-        dest = textures.length;
-      textures.push(value);
-      lookup.set(id, dest);
-      if (replaceable) {
-        const [mode, file] = String(value).split('-');
-        bindings.push({ dest, slot, mode: file ? mode : 'normal', file: Number(file ?? value) });
-      }
-    }
-    target[key] = lookup.get(id);
-  }
-  for (const part of data.actor.parts) {
-    const fx = part[4];
-    bind(part, 0, fx.textureType);
-    bind(fx, 'mask', fx.textureType);
-    bind(fx, 'env', fx.envType);
-    bind(fx, 'glow', fx.glowType);
-    bind(fx, 'overlay', fx.overlayType);
-  }
-  for (const e of [...data.actor.emitters, ...data.actor.ribbons]) {
-    bind(e, 'texture', e.textureType);
-    for (const layer of e.layers ?? []) bind(layer, 'texture', layer.textureType);
-  }
-  data.textures = textures;
-  return bindings;
-}
-
 export function studio() {
   const box = $('viewport');
   const renderer = new T.WebGLRenderer({ alpha: true, antialias: true });
@@ -165,12 +124,22 @@ export function studio() {
   );
   scene.add(shadow);
   let current = null;
+  controls.addEventListener('start', () => {
+    if (current) current.manual = true;
+  });
+  const rideView = new T.Vector3(0.82, -1, 0.28).normalize();
+  const rideRight = new T.Vector3().crossVectors(cam.up, rideView).normalize();
+  const rideUp = new T.Vector3().crossVectors(rideView, rideRight);
   function fit() {
     if (!current) return;
+    current.manual = false;
     const { size, center, building } = current;
-    const dir = (building ? new T.Vector3(1, -1, 0.69) : new T.Vector3(1, -0.48, 0.21)).normalize();
+    const dir = (
+      current.rider ? rideView : building ? new T.Vector3(1, -1, 0.69) : new T.Vector3(1, -0.48, 0.21)
+    ).normalize();
     const span = Math.max(size.z, (Math.hypot(size.x, size.y) * 0.76) / cam.aspect, 0.05);
-    const distance = span * (building ? 2.55 : 2.12);
+    const distance =
+      current.rider && current.fitDistance ? current.fitDistance : span * (building ? 2.55 : 2.12);
     controls.target.copy(center);
     cam.position.copy(center).addScaledVector(dir, distance);
     cam.near = distance / 500;
@@ -185,7 +154,8 @@ export function studio() {
     renderer.setSize(box.clientWidth, box.clientHeight, false);
     cam.aspect = box.clientWidth / box.clientHeight;
     cam.updateProjectionMatrix();
-    fit();
+    if (current?.rider) frameMount();
+    else fit();
   });
   observer.observe(box);
   function toggle(name, fn) {
@@ -202,71 +172,46 @@ export function studio() {
     if (current?.fxGroup) current.fxGroup.visible = enabled;
   });
   toggle('wire', (enabled) => {
+    current?.rider?.fit.wire(enabled);
     if (current) for (const mat of current.pack.materials.values()) mat.wireframe = enabled;
   });
-  function clear() {
-    controls.enabled = true;
-    if (!current) return;
-    const { root, pack, maps, rig } = current;
+  let parked = null;
+  function dispose(model) {
+    const { root, pack, maps, rig } = model;
     rig?.mixer.stopAllAction();
     rig?.mesh.skeleton.dispose();
     root.removeFromParent();
-    current.fxGroup?.traverse((m) => m.material?.dispose());
-    current.bloom?.dispose();
+    model.fxGroup?.traverse((m) => m.material?.dispose());
+    model.bloom?.dispose();
     root.traverse((m) => m.geometry?.dispose());
     for (const m of pack.materials.values()) m.dispose();
     for (const t of maps) t.dispose();
+  }
+  // Keep at most one detached character while the next mount is loading.
+  function clear(keepRider = false) {
+    controls.enabled = true;
+    if (!current) return;
+    if (current.rider) {
+      const rider = current.rider;
+      rider.root.removeFromParent();
+      rider.fit.reset();
+      if (keepRider) parked = rider;
+      else rider.fit.dispose();
+    }
+    dispose(current);
     current = null;
     renderer.renderLists.dispose();
   }
   async function load(fid, params, signal) {
-    const response = await fetch('/api/model?' + new URLSearchParams({ id: fid, ...params }), { signal });
-    if (!response.ok) throw Error((await response.json()).error);
-    const raw = await response.arrayBuffer(),
-      n = new DataView(raw).getUint32(0, true);
-    const data = JSON.parse(new TextDecoder().decode(new Uint8Array(raw, 4, n)));
-    const bindings = skinBindings(data);
-    const buf = raw.slice(4 + n);
-    const maps = [],
-      missing = [];
-    if (data.body)
-      for (const [tex, , , , fx] of data.actor.parts)
-        if (fx.textureType === 1) data.textures[tex] = 'body-' + fid;
-    let cursor = 0;
-    async function next() {
-      while (cursor < data.textures.length && !signal.aborted) {
-        const i = cursor++,
-          id = String(data.textures[i]);
-        const [mode, key] = id.includes('-') ? id.split('-') : ['normal', id];
-        let t;
-        if (key !== 'neutral')
-          try {
-            t = await textureLoader.loadAsync('/api/texture?id=' + key + '&mode=' + mode);
-          } catch {
-            missing.push(key);
-          }
-        if (!t) {
-          t = new T.DataTexture(new Uint8Array([170, 177, 186, 255]), 1, 1);
-          t.needsUpdate = true;
-        }
-        t.flipY = false;
-        t.wrapS = t.wrapT = T.RepeatWrapping;
-        t.colorSpace = mode === 'mask' ? T.NoColorSpace : T.SRGBColorSpace;
-        t.anisotropy = 4;
-        maps[i] = t;
-      }
-    }
-    await Promise.all(Array.from({ length: 6 }, next));
-    if (signal.aborted) {
-      maps.forEach((t) => t.dispose());
-      signal.throwIfAborted();
-    }
-    const root = new T.Group(),
-      pack = assetPack(root, data, buf, maps);
+    const { root, pack, maps, bindings, data, missing } = await resources(fid, params, signal);
     const actor = data.actor;
     let rig = null;
     clear();
-    current = { root, pack, maps, bindings, building: !actor };
+    if (parked && !data.ride?.seat) {
+      parked.fit.dispose();
+      parked = null;
+    }
+    current = { root, pack, maps, bindings, building: !actor, ride: data.ride };
     try {
       if (actor?.bones?.length && Object.keys(actor.clips).length) {
         rig = pack.createRig(actor, 'preview');
@@ -310,6 +255,7 @@ export function studio() {
       const size = bounds.getSize(new T.Vector3()),
         center = bounds.getCenter(new T.Vector3());
       if (bounds.isEmpty() || !Number.isFinite(size.length())) throw Error('无法计算模型边界');
+      current.bounds = bounds;
       current.center = center;
       current.size = size;
       const width = Math.max(size.x, size.y, size.z * 0.45, 0.1);
@@ -339,6 +285,136 @@ export function studio() {
       throw e;
     }
   }
+  // Keep the rider upright while following the animated attachment, just as
+  // in the game. A saddle bone can use an arbitrary local axis convention.
+  function pose(time) {
+    const { rig, rider, phase, duration, lift = 0 } = current;
+    if (!rig) return;
+    const t = T.MathUtils.smoothstep(time, 0, duration || 1);
+    const airborne =
+      phase === 'takeoff' ? t : phase === 'land' ? 1 - t : phase === 'fly' || phase === 'hover' ? 1 : 0;
+    rig.mesh.position.z = lift * airborne;
+    if (!rider) return;
+    const { bone, offset } = current.ride.seat;
+    const position = rider.root.position.fromArray(offset);
+    rig.bones[bone].localToWorld(position);
+    current.root.worldToLocal(position);
+    rider.action.time = rider.clock % rider.action.getClip().duration;
+    rider.rig.mixer.update(0);
+    rider.motion?.(rider.posture, rider.action.time, 0);
+  }
+  // Sample a bounded subset of posed vertices when changing motion. The
+  // bind pose can have folded wings or a rider standing far below the saddle.
+  function frameMount() {
+    const { rig, rider, action, duration, bounds: base } = current;
+    if (!rider || !action) {
+      base.getSize(current.size);
+      base.getCenter(current.center);
+    } else {
+      // Fit the projected silhouette including depth: the nearer wingtip
+      // can extend beyond a simple world-space bounding box in perspective.
+      const v = new T.Vector3();
+      const ky = Math.tan(T.MathUtils.degToRad(cam.fov / 2)) * 0.76,
+        kx = ky * cam.aspect;
+      let left = -Infinity,
+        right = -Infinity,
+        top = -Infinity,
+        bottom = -Infinity,
+        front = -Infinity,
+        back = Infinity;
+      const saved = action.time;
+      const silhouettes = [rig.mesh, rider.rig.mesh, ...rider.fit.meshes];
+      for (let sample = 0; sample < 9; sample++) {
+        action.time = (duration * sample) / 9;
+        rig.mixer.update(0);
+        pose(action.time);
+        current.root.updateMatrixWorld(true);
+        for (const mesh of silhouettes) {
+          const n = mesh.geometry.attributes.position.count;
+          const step = Math.max(
+            1,
+            Math.ceil(n / (mesh === rig.mesh || mesh === rider.rig.mesh ? 720 : 100)),
+          );
+          for (let i = 0; i < n; i += step) {
+            mesh.getVertexPosition(i, v).applyMatrix4(mesh.matrixWorld);
+            const x = v.dot(rideRight),
+              y = v.dot(rideUp),
+              z = v.dot(rideView);
+            left = Math.max(left, -x + z * kx);
+            right = Math.max(right, x + z * kx);
+            bottom = Math.max(bottom, -y + z * ky);
+            top = Math.max(top, y + z * ky);
+            front = Math.max(front, z);
+            back = Math.min(back, z);
+          }
+        }
+      }
+      action.time = saved;
+      rig.mixer.update(0);
+      pose(saved);
+      const depth = (back + front) * 0.5;
+      if (!Number.isFinite(depth)) return;
+      current.center
+        .copy(rideView)
+        .multiplyScalar(depth)
+        .addScaledVector(rideRight, (right - left) * 0.5)
+        .addScaledVector(rideUp, (top - bottom) * 0.5);
+      current.fitDistance = Math.max(
+        0.5,
+        (left + right) / (2 * kx) - depth,
+        (bottom + top) / (2 * ky) - depth,
+      );
+    }
+    if (!current.manual) fit();
+  }
+  function posture(rider, id) {
+    rider.rig.mixer.stopAllAction();
+    rider.clock = 0;
+    rider.posture = rider.rig.actions[id] ? id : 91;
+    rider.action = rider.rig.actions[rider.posture].reset().stopFading().setEffectiveWeight(1).play();
+    rider.action.paused = true;
+  }
+  async function setRider(fid, scale, signal, stance = 91, look = {}) {
+    const model = current;
+    if (!model?.ride || !model.rig) return;
+    const { seat } = model.ride;
+    if (fid && !model.rig.bones[seat?.bone]) throw Error('当前模型没有可用的鞍座挂点');
+    let next = model.rider ?? parked;
+    parked = null;
+    if (next && (next.fid !== fid || next.raid !== look.raid)) {
+      next.fit.dispose();
+      next = model.rider = null;
+    }
+    if (fid && !next) {
+      const bundle = await resources(fid, { rider: 1, raid: look.raid || 0 }, signal);
+      if (signal.aborted || current !== model) {
+        bundle.maps.forEach((t) => t.dispose());
+        throw new DOMException('Preview changed', 'AbortError');
+      }
+      const fit = fitAvatar(bundle, scene, signal);
+      next = { ...bundle, rig: fit.rig, fit, fid, raid: look.raid };
+      next.motion = meshEffects(bundle.data.actor, fit.rig.mesh);
+    }
+    model.rider = next;
+    if (next) {
+      const height = Math.max(0.1, seat.height);
+      const size = height < 0.6 ? 1 / scale : T.MathUtils.clamp(1 / scale, height / 2.05, height / 1.28);
+      next.root.scale.setScalar(T.MathUtils.clamp(size, 0.38, 4));
+      if (next.root.parent !== model.root) model.root.add(next.root);
+      if (next.posture !== stance) posture(next, stance);
+      await next.fit.equip(look, signal);
+      signal.throwIfAborted();
+      if (current !== model || next !== model.rider) return;
+      next.fit.wire($('wire').getAttribute('aria-pressed') === 'true');
+    }
+    $('particles').hidden = !(model.fx || next?.fit.hasFX);
+    model.lift = Math.min(
+      Math.max(0.25, (seat?.height || 1) * 0.42),
+      (model.bounds.max.z - model.bounds.min.z) * 0.5,
+    );
+    frameMount();
+    return next?.fit.missing || 0;
+  }
   async function changeSkin(files, signal) {
     const model = current;
     const updates = model.bindings.filter((b) => b.file !== files[b.slot]);
@@ -360,15 +436,26 @@ export function studio() {
     });
   }
   function resetParticles() {
+    current?.rider?.fit.reset();
     if (current?.fx) current.refreshParticles = true;
     current?.fx?.reset();
   }
   function render(dt, time, motionDt) {
     if (!current) return;
-    const { pack, rig } = current;
+    const { rig, rider } = current;
+    // The rider breathes on its own cycle. A short gallop must not restart
+    // that cycle every stride. When scrubbing, sample the requested time.
+    if (rider) {
+      if (motionDt) rider.clock += motionDt;
+      else if (time !== current.action?.time) rider.clock = time;
+    }
     if (rig && current.action) {
       current.action.time = Math.min(time, current.duration);
       rig.mixer.update(0);
+    }
+    if (current.ride) pose(time);
+    if (rider) {
+      rider.fit.update(motionDt, cam, $('particles').getAttribute('aria-pressed') === 'true');
     }
     current.meshEffects?.(current.clip, time, rig ? motionDt : dt);
     controls.update(dt);
@@ -380,7 +467,8 @@ export function studio() {
     renderer.render(scene, cam);
     if (current.fxGroup?.visible) current.bloom?.draw();
   }
-  function clip(id) {
+  function clip(id, phase) {
+    current.phase = phase;
     resetParticles();
     const rig = current.rig;
     rig.mixer.stopAllAction();
@@ -389,11 +477,12 @@ export function studio() {
     current.action = action;
     current.clip = id;
     current.duration = action.getClip().duration;
+    if (current.rider) frameMount();
     return current.duration;
   }
   function mapRenderer() {
     controls.enabled = false;
     return renderer;
   }
-  return { clear, load, clip, render, fit, mapRenderer, changeSkin, resetParticles };
+  return { clear, load, clip, render, fit, mapRenderer, changeSkin, resetParticles, setRider };
 }

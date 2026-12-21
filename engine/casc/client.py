@@ -22,7 +22,7 @@ def configured_home():
     return ""
 
 
-def locate(value):
+def installation(value):
     if not value:
         raise ValueError("未设置游戏目录。请运行 Setup.cmd 或 npm run configure。")
     folder = Path(value.strip().strip('"')).expanduser().resolve()
@@ -44,7 +44,20 @@ def locate(value):
     ]
     if not retail:
         raise ValueError("未找到启用的 WoW 正式服。请检查客户端类型和安装状态。")
-    row = next((r for r in retail if "zhCN" in r.get("Tags", "")), retail[0])
+    preferred = os.getenv("WOW_LOCALE", "")
+
+    def texts(record):
+        tags = record.get("Tags", "")
+        return tuple(
+            k for k in ("zhCN", "enUS", "enGB") if re.search(rf"\b{k}\s+text\b", tags)
+        )
+
+    row = next((r for r in retail if preferred in texts(r)), None)
+    if row is None:
+        row = next(
+            (r for r in retail if "zhCN" in texts(r)),
+            next((r for r in retail if texts(r)), retail[0]),
+        )
     build = row.get("Build Key", "")
     if not re.fullmatch("[a-fA-F0-9]{32}", build):
         raise ValueError(".build.info 中的正式服构建信息不完整。")
@@ -58,7 +71,11 @@ def locate(value):
         raise ValueError(
             "未找到完整的 CASC 配置、索引或数据卷。请等正式服安装或修复完成。"
         )
-    return folder, build, row.get("Version", "未知")
+    return folder, build, row.get("Version", "未知"), texts(row), preferred
+
+
+def locate(value):
+    return installation(value)[:3]
 
 
 def configure(value, validator):
@@ -97,5 +114,5 @@ def main(validator):
         sys.exit(f"配置失败：{error}")
     except subprocess.CalledProcessError:
         sys.exit(
-            "资源检查失败，原配置未变。请检查 Python 依赖、客户端版本和简体中文资源。"
+            "资源检查失败，原配置未变。请检查 Python 依赖、客户端版本和中英文文本资源。"
         )

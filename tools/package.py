@@ -32,6 +32,15 @@ def sources(name):
     folders = ["engine/assets", "engine/formats", "engine/casc", f"apps/{name}"]
     if name == "asset-browser":
         folders.append("engine/inspection")
+    else:
+        for module in (
+            "__init__",
+            "creature_skins",
+            "mount_catalog",
+            "mount_preview",
+            "mount_customization",
+        ):
+            yield f"engine/inspection/{module}.py"
     for folder in folders:
         for file in (ROOT / folder).iterdir():
             if (

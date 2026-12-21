@@ -311,20 +311,39 @@
               <button aria-pressed="true" id="allMounts">全部</button
               ><button aria-pressed="false" id="ownedMounts">已收集</button>
             </div>
+            <div class="mountQuery">
+              <input id="mountSearch" type="search" autocomplete="off" placeholder="搜索坐骑" aria-label="搜索坐骑" />
+              <select id="mountType" aria-label="坐骑类型">
+                <option value="">类型</option>
+                <option value="ground">地面</option>
+                <option value="flying">飞行</option>
+              </select>
+            </div>
             <div id="mountList"></div>
+            <div class="mountPages">
+              <button id="mountPrev" aria-label="上一页">◀</button>
+              <span id="mountPage"></span>
+              <button id="mountNext" aria-label="下一页">▶</button>
+            </div>
             <small>拖动已收集的坐骑到动作栏，按对应快捷键上马或下马。</small>
           </aside>
           <article>
             <div class="paddock">
-              <canvas id="horseView"></canvas><strong id="horseName"></strong><small>◀　拖动旋转　▶</small>
+              <canvas id="horseView"></canvas><strong id="horseName"></strong><small>拖动旋转　·　滚轮缩放</small>
+            </div>
+            <div id="rideMotion" class="stableFilter">
+              <button data-ride="stand">站立</button><button data-ride="run">奔跑</button>
+              <button data-ride="takeoff">起飞</button><button data-ride="fly">飞行</button>
+              <button data-ride="hover">悬停</button><button data-ride="land">降落</button>
             </div>
             <div class="mountInfo"><strong id="horseSpeed"></strong><span id="horseSource"></span></div>
-            <footer><span id="horseState"></span><button id="summonHorse"></button></footer>
+            <footer><span id="horseState"></span><button id="collectMount" hidden></button><button id="summonHorse"></button></footer>
           </article>
         </div>
         <div id="wardrobe">
           <aside>
-            <div id="setClass"></div>
+            <div id="setScope"><div id="setClass"></div><button id="raidToggle" aria-pressed="false">全职业图鉴</button></div>
+            <div id="raidFilters" hidden><select id="raidClass" aria-label="套装职业"></select><select id="raidVariant" aria-label="套装版本"></select></div>
             <div id="setList"></div>
           </aside>
           <article>

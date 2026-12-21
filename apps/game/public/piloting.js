@@ -19,6 +19,7 @@ export function piloting({ human, world, combat, notice }) {
   const hud = document.getElementById('freeFlight'),
     status = document.getElementById('streamStatus');
   let landing = false,
+    takeoff = 0,
     lift = 0,
     roll = 0,
     tilt = 0,
@@ -47,6 +48,7 @@ export function piloting({ human, world, combat, notice }) {
     previousYaw = body.rotation.z;
     flap = roll = tilt = 0;
     lift = 0.38;
+    takeoff = human.mount.actions?.takeoff != null ? -1 : 0;
     human.shadow.visible = false;
     hud.hidden = false;
     audio.play('takeoff', 0.65);
@@ -161,7 +163,20 @@ export function piloting({ human, world, combat, notice }) {
     rig.mesh.rotation.copy(body.rotation);
     const moving = Math.hypot(velocity.x, velocity.y) > 1;
     const [hover, forward, left, right] = human.mount.flight ?? gryphonFlight;
-    rig.play(!moving ? hover : Math.abs(roll) > 0.25 ? (roll < 0 ? left : right) : forward);
+    if (takeoff < 0) takeoff = rig.duration(human.mount.actions.takeoff);
+    if (landing) takeoff = 0;
+    rig.play(
+      takeoff > 0
+        ? human.mount.actions.takeoff
+        : !moving
+          ? hover
+          : Math.abs(roll) > 0.25
+            ? roll < 0
+              ? left
+              : right
+            : forward,
+    );
+    takeoff = Math.max(0, takeoff - dt);
     rig.mixer.update(dt);
     flap -= dt;
     if (flap <= 0) {

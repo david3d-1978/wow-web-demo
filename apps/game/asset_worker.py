@@ -16,6 +16,8 @@ from threading import Lock
 from engine.formats.atlas import atlas_image, assemble
 from engine.casc.archive import index, read
 from apps.game.content import AMBIENCE, MUSIC, bundle
+from apps.game import rides
+from engine.assets import raid_sets
 from engine.assets.prepare import LOOKS, skin_image
 from engine.assets.prepare import (
     blp,
@@ -56,10 +58,61 @@ class Assets:
     def fetch(self, name):
         if name == "stats.json":
             return json.dumps(
-                dict(**self.cache.stats(), indexBytes=index.size, pid=os.getpid())
+                dict(
+                    **self.cache.stats(),
+                    indexBytes=index.size,
+                    pid=os.getpid(),
+                    locale=index.locale,
+                    locales=index.locales,
+                )
             ).encode()
         stem, _, ext = name.rpartition(".")
-        if name in AUDIO_FILES:
+        if ext == "webp" and re.fullmatch(r"raidicon-\d+", stem):
+            icon = int(stem.split("-")[1])
+            if icon not in raid_sets.icons():
+                raise FileNotFoundError(name)
+
+            def raid_icon():
+                art = blp(icon).copy()
+                art.thumbnail((64, 64))
+                return {name: webp(art, lossless=True)}
+
+            files = self.cache.get(name, raid_icon)
+        elif name == "raids.json":
+            files = self.cache.get(
+                name,
+                lambda: {
+                    name: json.dumps(raid_sets.journal(), ensure_ascii=False).encode()
+                },
+            )
+        elif re.fullmatch(r"raid-\d+-[a-zA-Z]+", stem) and ext in ("json", "bin"):
+            _, key, body = stem.split("-")
+            if int(key) not in raid_sets.sets() or body not in LOOKS:
+                raise FileNotFoundError(name)
+            files = self.cache.get(stem, lambda: self.pack(stem))
+        elif name == "mounts.json":
+
+            def journal():
+                fields = ("id", "label", "alias", "flying", "display", "locked", "mode")
+                entries = [
+                    {k: row[k] for k in fields} for row in rides.mounts().values()
+                ]
+                return {
+                    name: json.dumps(
+                        entries, ensure_ascii=False, separators=(",", ":")
+                    ).encode()
+                }
+
+            files = self.cache.get(name, journal)
+        elif re.fullmatch(r"ride-\d+-\d+", stem) and ext in ("json", "bin", "webp"):
+            row = rides.mounts().get(stem)
+            if not row or (row["locked"] and ext != "webp"):
+                raise FileNotFoundError(name)
+            if ext == "webp":
+                files = self.cache.get(name, lambda: {name: rides.icon(row)})
+            else:
+                files = self.cache.get(stem, lambda: self.pack(stem))
+        elif name in AUDIO_FILES:
             files = self.cache.get(name, lambda: {name: read(AUDIO_FILES[name])})
         elif (stem in TIER_PACKS or stem == "firehawk_mount") and ext in (
             "json",

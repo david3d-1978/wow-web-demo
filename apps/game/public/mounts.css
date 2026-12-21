@@ -28,7 +28,7 @@
   color: white;
 }
 #mountJournal {
-  width: 660px;
+  width: 710px;
   left: 50%;
   top: 45%;
   transform: translate(-50%, -50%);
@@ -63,7 +63,7 @@
 }
 .stableBody {
   display: grid;
-  grid-template-columns: 196px 1fr;
+  grid-template-columns: 244px minmax(0, 1fr);
   gap: 10px;
 }
 .stableBody aside,
@@ -96,13 +96,71 @@
   background: linear-gradient(#624932, #38271b);
   box-shadow: inset 0 0 0 1px #b68c51;
 }
+.mountQuery,
+.mountPages {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.mountQuery input,
+.mountQuery select {
+  font-family: inherit;
+  font-size: 13px;
+  background: #17110d;
+  color: #fbe5ad;
+  border: 1px solid #85663a;
+  border-radius: 4px;
+  padding: 5px;
+  min-width: 0;
+}
+.mountQuery input {
+  flex: 1;
+  user-select: text;
+}
+.mountQuery input:focus {
+  outline: 1px solid #f7cb6f;
+}
+.mountPages {
+  justify-content: space-between;
+  color: #ddb976;
+  font-size: 12px;
+}
+.mountPages button {
+  padding: 3px 12px;
+  color: #ffcf74;
+}
+.stableBody button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+#mountList {
+  height: 306px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #967443 #201712;
+}
+#mountList p {
+  color: #dabf88;
+  padding: 10px;
+  font-size: 13px;
+}
+#mountList button span {
+  min-width: 0;
+}
+#mountList button strong {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 14px;
+}
 #mountList button {
   display: flex;
   align-items: center;
   text-align: left;
   width: 100%;
   gap: 9px;
-  margin-bottom: 6px;
+  margin-bottom: 4px;
   border-radius: 4px;
   padding: 6px;
   background: linear-gradient(90deg, #3d342ad6, #191614);
@@ -198,9 +256,36 @@
   font-size: 13px;
   background: #392a1d85;
 }
+#rideMotion {
+  padding: 5px 10px;
+}
+#rideMotion button {
+  padding: 5px 0;
+}
+#horseState {
+  flex: 1;
+}
+#collectMount {
+  color: #ffdc89;
+  padding: 5px 10px;
+  border: 1px solid #95723a;
+  background: #422b1a;
+  border-radius: 3px;
+  margin-right: 6px;
+}
+#collectMount:hover:enabled {
+  border-color: #ffd46f;
+}
+.mountInfo {
+  min-height: 66px;
+}
+.stableBody article {
+  justify-content: space-between;
+}
+
 #summonHorse {
   background: url(/data/quest-button.webp) center/100% 100%;
-  width: 115px;
+  width: 102px;
   height: 30px;
   color: #ffde80;
 }
@@ -250,17 +335,17 @@
     bottom: auto;
   }
 }
-@media (max-width: 720px), (max-height: 625px) {
+@media (max-width: 740px), (max-height: 650px) {
   #mountJournal {
     transform: translate(-50%, -50%) scale(0.8);
   }
 }
-@media (max-width: 550px), (max-height: 480px) {
+@media (max-width: 590px), (max-height: 480px) {
   #mountJournal {
     transform: translate(-50%, -50%) scale(0.6);
   }
 }
-@media (max-width: 415px) {
+@media (max-width: 445px) {
   #mountJournal {
     transform: translate(-50%, -50%) scale(0.48);
   }

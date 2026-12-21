@@ -1,3 +1,4 @@
+import { tiersFor, preferredVariant, classLabel } from '/engine/rendering/raid-sets.js';
 import * as T from '/three/three.module.js';
 import { classes, raceName } from './classes.js';
 
@@ -48,7 +49,132 @@ export function wardrobe(world, human, equipment, audio) {
     drag,
     focus,
     elapsed = 0;
-  let known;
+  let known,
+    db,
+    groups = [],
+    catalog = false,
+    choice = null;
+  let role = { warrior: 0, archer: 2, mage: 7 }[human.role] ?? 0;
+  function catalogRows() {
+    $('mountCount').textContent = db.classes[role] + ' · ' + groups.length + ' 代';
+    $('setList').replaceChildren(
+      ...groups.map((group) => {
+        const row = preferredVariant(group),
+          btn = document.createElement('button'),
+          tier = document.createElement('b'),
+          desc = document.createElement('span'),
+          name = document.createElement('strong'),
+          source = document.createElement('small');
+        btn.dataset.tier = row.tier;
+        tier.textContent = 'T' + row.tier;
+        btn.setAttribute('aria-pressed', row.tier === choice?.tier);
+        name.textContent = row.tier === choice?.tier ? choice.name : row.name;
+        source.textContent = row.source + ' · ' + group.length + ' 款';
+        btn.title = name.textContent;
+        desc.append(name, source);
+        btn.append(tier, desc);
+        btn.onclick = () => select(row);
+        return btn;
+      }),
+    );
+    const current = groups.find((g) => g[0].tier === choice.tier);
+    $('raidVariant').replaceChildren(...current.map((r) => new Option(r.variant, r.id)));
+    $('raidVariant').value = choice.id;
+    $('setName').textContent = 'T' + choice.tier + ' · ' + choice.name;
+    $('setStatus').textContent =
+      classLabel(choice, role, db.classes) + ' · ' + choice.variant + ' · 仅试穿';
+    $('setParts').replaceChildren();
+    $('setDetail').textContent = choice.source;
+  }
+  function catalogParts(data) {
+    const labels = {
+      1: 'head',
+      3: 'shoulder',
+      5: 'chest',
+      20: 'chest',
+      6: 'waist',
+      7: 'legs',
+      8: 'feet',
+      9: 'wrist',
+      10: 'hands',
+      16: 'back',
+    };
+    const text = data.missing.length
+      ? '部分资源缺失 · ' + data.missing.join('、')
+      : choice.source + ' · 外观 ' + choice.id + ' · 不改变实际装备';
+    $('setDetail').textContent = text;
+    $('setParts').replaceChildren(
+      ...data.pieces.map((p) => {
+        const slot = labels[p.slot],
+          btn = document.createElement('button'),
+          img = new Image();
+        const icon = world.equipment.slots[slot]?.[1] ?? world.equipment.slots.chest[1];
+        img.onerror = () => {
+          img.onerror = null;
+          img.src = '/data/ui' + icon + '.webp';
+        };
+        img.src = '/data/raidicon-' + p.icon + '.webp';
+        img.alt = '';
+        btn.classList.add('raidPiece');
+        btn.dataset.item = p.id;
+        btn.append(img, p.label);
+        btn.title = p.label + ' · #' + p.id + ' · 展示 ' + p.display;
+        btn.onmouseenter = () => {
+          $('setDetail').textContent = btn.title;
+        };
+        btn.onmouseleave = () => {
+          $('setDetail').textContent = text;
+        };
+        btn.onclick = () => {
+          const closeUp = focus !== slot;
+          reset();
+          if (closeUp) {
+            focus = slot;
+            zoom = 1.7;
+            angle = slot === 'back' ? Math.PI : 0.38;
+            btn.setAttribute('aria-pressed', true);
+          }
+        };
+        return btn;
+      }),
+    );
+  }
+  function browseClass() {
+    groups = tiersFor(db, role);
+    const group = groups.find((a) => a[0].tier === choice?.tier) ?? groups[0];
+    select(preferredVariant(group));
+    $('setList').querySelector('[aria-pressed=true]')?.scrollIntoView({ block: 'nearest' });
+  }
+  $('raidClass').onchange = () => {
+    role = Number($('raidClass').value);
+    browseClass();
+  };
+  $('raidVariant').onchange = () => select(db.sets.find((r) => r.id === Number($('raidVariant').value)));
+  $('raidToggle').onclick = async () => {
+    if (!db) {
+      $('raidToggle').disabled = true;
+      try {
+        const response = await fetch('/data/raids.json');
+        if (!response.ok) throw Error('图鉴不可用');
+        db = await response.json();
+        $('raidClass').replaceChildren(...db.classes.map((c, i) => new Option(c, i)));
+        $('raidClass').value = role;
+      } catch {
+        $('setDetail').textContent = '暂时无法读取套装图鉴，请重试';
+        return;
+      } finally {
+        $('raidToggle').disabled = false;
+      }
+      if (!avatar) return;
+    }
+    catalog = !catalog;
+    $('raidFilters').hidden = !catalog;
+    $('wardrobe').classList.toggle('catalog', catalog);
+    $('raidToggle').setAttribute('aria-pressed', catalog);
+    $('raidToggle').textContent = catalog ? '我的收藏' : '全职业图鉴';
+    if (catalog) browseClass();
+    else select(selected);
+  };
   function owned(ids) {
     return ids.filter((id) => known.has(id)).length;
   }
@@ -156,10 +282,15 @@ export function wardrobe(world, human, equipment, audio) {
     const request = (controller = new AbortController());
     active?.dispose();
     active = null;
-    selected = tier;
     if (focus) reset();
-    rows();
-    parts();
+    if (catalog) {
+      choice = tier;
+      catalogRows();
+    } else {
+      selected = tier;
+      rows();
+      parts();
+    }
     canvas.style.visibility = 'hidden';
     const loading = $('setLoading');
     loading.textContent = '正在试穿…';
@@ -171,6 +302,7 @@ export function wardrobe(world, human, equipment, audio) {
         return;
       }
       active = outfit;
+      if (catalog) catalogParts(outfit.data);
       active.dress(helm);
       elapsed = 0;
       draw(0);
@@ -188,7 +320,7 @@ export function wardrobe(world, human, equipment, audio) {
     avatar.mesh.rotation.z = angle;
     avatar.mixer.update(dt);
     // Leave room for the crest on Wrath and the broad orc shoulder pieces.
-    const tall = human.role === 'warrior' && (selected === 2 || selected === 5);
+    const tall = catalog || (human.role === 'warrior' && (selected === 2 || selected === 5));
     const center = (focusHeight[focus] ?? (tall ? 1.1 : 1.045) + (zoom - 1) * 0.68) * height;
     camera.position.set(((tall ? 5.55 : 5.32) * height) / zoom, 0, center + (0.42 * height) / zoom);
     camera.lookAt(0, 0, center);
@@ -208,7 +340,7 @@ export function wardrobe(world, human, equipment, audio) {
     scene.add(avatar.mesh);
     height = Math.max(0.69, avatar.height / 2.1);
     reset();
-    select(selected);
+    select(catalog ? choice : selected);
   }
   function close() {
     if (!avatar) return;

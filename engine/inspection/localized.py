@@ -1,12 +1,14 @@
-"""Read localized resource relationships from the installed client's public DB2 data."""
+"""Read locale-independent resource relationships from the installed client's public DB2 data."""
 
 from collections import defaultdict
 import re
 import struct
 import sys
 
+from engine.casc.locales import valid_name
 from engine.casc.archive import index, read_pos
 from engine.inspection.creature_skins import displays, models, rows
+from engine.inspection.mount_catalog import mount_records
 
 HAN = re.compile(r"[\u3400-\u9fff]")
 ERRORS = (OSError, KeyError, IndexError, ValueError, struct.error, NotImplementedError)
@@ -20,28 +22,17 @@ def optional(source):
         print(f"Skipping localized {source.__name__}: {exc}", file=sys.stderr)
 
 
-def chinese(text):
-    return (
-        text
-        and HAN.search(text)
-        and len(text) <= 80
-        and "|" not in text
-        and text.isprintable()
-    )
-
-
 def maps():
     for _, wdt, directory, name in rows(
         1349477, 0xD43AFAC3, {21: (5, 0)}, strings=(0, 1)
     ):
-        if wdt and chinese(name):
+        if wdt and valid_name(name):
             yield wdt, directory.casefold(), name
 
 
 def mounts():
-    names = dict(rows(921760, 0xE4B71B79, {3: (5, 0)}, strings=(0,)))
-    for _, display, mount in rows(1576117, 0xC05B05EF, {0: (5, 0)}, parent=True):
-        yield display, names.get(mount), 0
+    for _, display, name, _, _ in mount_records():
+        yield display, name, 0
 
 
 def bosses():
@@ -65,13 +56,24 @@ def races():
         3490304, 0xA203BC29, {0: (5, 0), 1: (5, 0), 2: (5, 0)}
     ):
         if race in names and model in variants and sex in (0, 1):
-            yield variants[model], names[race] + ("男性", "女性")[sex], 0
+            yield (
+                variants[model],
+                names[race]
+                + (
+                    ("男性", "女性")
+                    if HAN.search(names[race])
+                    else (" Male", " Female")
+                )[sex],
+                0,
+            )
 
 
-def item_names():
+def item_names(position=None):
     # ItemSparse uses variable-length records. The first five fields are
     # null-terminated strings (description, three variants, display name).
-    data = read_pos(index.locate(1572924), public_prefix=True)
+    data = read_pos(
+        position if position is not None else index.locate(1572924), public_prefix=True
+    )
     h = struct.unpack_from("<17I", data, 136)
     if data[:4] != b"WDC5" or h[5] != 0x6FCC3191 or not h[9] & 1:
         raise ValueError("Unsupported ItemSparse layout")
@@ -93,7 +95,7 @@ def item_names():
             parts = data[pos : pos + length].split(b"\0", 5)
             if len(parts) == 6:
                 name = parts[4].decode("utf8").strip()
-                if chinese(name):
+                if valid_name(name):
                     originals[item] = name
                     yield item, name
         for new, old in struct.iter_unpack("<II", data[ids + size : offsets]):
@@ -153,6 +155,7 @@ class Localized:
         self.maps = {}
         self.directories = {}
         self.displays = {}
+        self.mounts = {}
         for wdt, directory, name in optional(maps):
             self.files[wdt] = ("wdt", (name,))
             self.maps[directory] = name
@@ -165,20 +168,33 @@ class Localized:
     def actors(self):
         labels = defaultdict(dict)
         portraits = defaultdict(dict)
+        mount_names = defaultdict(dict)
         for source in (races, mounts, bosses, creatures):
             for display, name, portrait in optional(source):
-                if chinese(name):
+                if valid_name(name):
                     if display:
                         labels[display][name] = None
+                        if source is mounts:
+                            mount_names[display][name] = None
                     if portrait:
                         portraits[portrait][name] = None
         files = dict(models())
         meshes = defaultdict(dict)
-        for display, model, *textures in displays():
+        for display, model, raw_scale, extra, *textures in displays(
+            scale=True, extra=True
+        ):
             if names := labels.get(display):
                 self.displays[display] = next(iter(names))
                 if fid := files.get(model):
                     meshes[fid].update(names)
+                    if display in mount_names:
+                        scale = struct.unpack("<f", struct.pack("<I", raw_scale))[0]
+                        self.mounts.setdefault(fid, {})[display] = dict(
+                            names=list(mount_names[display]),
+                            extra=extra,
+                            textures=textures,
+                            scale=scale if 0.05 <= scale <= 10 else 1,
+                        )
                 for texture in textures:
                     if texture:
                         portraits[texture].update(names)

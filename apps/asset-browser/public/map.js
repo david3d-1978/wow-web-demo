@@ -1,3 +1,4 @@
+import { ui, attr, localizedOption, matchesName } from './language.js';
 import * as T from 'three';
 import { assetPack, placement, landscape, instanceCuller } from '/engine/rendering/renderer.js';
 import { streaming, span, north, west, address } from '/engine/rendering/stream.js';
@@ -182,9 +183,10 @@ function panel(data, tiles, stream, cam, actions) {
   const maps = [...main, ...rest];
   function filter() {
     const q = $('mapFilter').value.trim().toLowerCase();
-    const list = maps.filter(([id, title]) => (title + ' ' + id).toLowerCase().includes(q));
-    choice.replaceChildren(...list.map(([id, title]) => new Option(title + '  ·  ' + id, id)));
-    if (q) choice.prepend(new Option(list.length ? '选择匹配地图 · ' + list.length : '没有匹配的地图', ''));
+    const list = maps.filter(([id, title]) => matchesName(title, q) || String(id).includes(q));
+    choice.replaceChildren(...list.map(([id, title]) => localizedOption(title + '  ·  ' + id, id)));
+    if (q)
+      choice.prepend(localizedOption(list.length ? '选择匹配地图 · ' + list.length : '没有匹配的地图', ''));
     choice.value = q ? '' : data.id;
   }
   $('mapFilter').value = '';
@@ -193,8 +195,8 @@ function panel(data, tiles, stream, cam, actions) {
   listen('mapFilter', 'keydown', (e) => {
     if (e.key === 'Enter' && choice.options.length === 2) visit(Number(choice.options[1].value));
   });
-  $('mapCount').textContent = data.maps.length + ' 张';
-  $('tileCount').textContent = data.tiles.length + ' 块';
+  ui($('mapCount'), data.maps.length + ' 张');
+  ui($('tileCount'), data.tiles.length + ' 块');
   listen('mapChoice', 'change', () => {
     if (choice.value) visit(Number(choice.value));
   });
@@ -217,7 +219,7 @@ function panel(data, tiles, stream, cam, actions) {
   $('places').replaceChildren(
     ...places.map(([name, id]) => {
       const b = document.createElement('button');
-      b.textContent = name;
+      ui(b, name);
       b.dataset.id = id;
       b.addEventListener('click', () => visit(id), { signal });
       return b;
@@ -238,8 +240,8 @@ function panel(data, tiles, stream, cam, actions) {
     if (!tile || shown === tile) return;
     shown = tile;
     const [x, y, id, , mini] = tile;
-    $('tileName').textContent = 'ADT  ' + label(x, y);
-    $('tileID').textContent = 'ID  ' + id;
+    ui($('tileName'), 'ADT  ' + label(x, y));
+    ui($('tileID'), 'ID  ' + id);
     $('mini').hidden = !mini;
     clearTimeout(timer);
     timer = setTimeout(() => {
@@ -497,11 +499,11 @@ export function mapView(renderer, data, actions) {
   };
   bind($('homeMap'), 'click', () => actions.jump(home));
   const draw = panel(data, tiles, stream, cam, actions);
-  $('hint').textContent = '拖动转向　·　WASD 飞行　·　Q / E 升降　·　Shift 加速　·　点击选取';
-  $('badge').textContent = '地图';
-  $('name').textContent = data.name;
-  $('sub').textContent = '读取地形和摆放信息…';
-  $('flightStats').textContent = '';
+  ui($('hint'), '拖动转向　·　WASD 飞行　·　Q / E 升降　·　Shift 加速　·　点击选取');
+  ui($('badge'), '地图');
+  ui($('name'), data.name);
+  ui($('sub'), '读取地形和摆放信息…');
+  ui($('flightStats'), '');
   async function start(saved) {
     let target = home;
     if (saved) target = tiles.get(address(...saved.position).join(',')) ?? home;
@@ -569,22 +571,31 @@ export function mapView(renderer, data, actions) {
       clock = now;
       const active = stream.at(p.x, p.y);
       const memory = Math.round((stream.stats.bytes + stream.textureBytes) / 1048576);
-      $('sub').textContent =
+      ui(
+        $('sub'),
         'ADT ' +
-        label(...address(p.x, p.y)) +
-        '   ·   高度 ' +
-        Math.round(p.z + 55) +
-        '   ·   ' +
-        (stream.loading ? '加载 ' + stream.loading + '…' : !active ? stream.missing(p.x, p.y) : '自由飞行');
-      $('flightStats').textContent = stream.active.size + ' 块 · ' + memory + ' MiB · ' + fps + ' FPS';
-      $('flightStats').title =
+          label(...address(p.x, p.y)) +
+          '   ·   高度 ' +
+          Math.round(p.z + 55) +
+          '   ·   ' +
+          (stream.loading
+            ? '加载 ' + stream.loading + '…'
+            : !active
+              ? stream.missing(p.x, p.y)
+              : '自由飞行'),
+      );
+      ui($('flightStats'), stream.active.size + ' 块 · ' + memory + ' MiB · ' + fps + ' FPS');
+      attr(
+        $('flightStats'),
+        'title',
         '已载入 ' +
-        stream.stats.loaded +
-        '，已卸载 ' +
-        stream.stats.unloaded +
-        '，共享纹理 ' +
-        stream.textures +
-        ' 张。内存仅估算地块数据和解码贴图。';
+          stream.stats.loaded +
+          '，已卸载 ' +
+          stream.stats.unloaded +
+          '，共享纹理 ' +
+          stream.textures +
+          ' 张。内存仅估算地块数据和解码贴图。',
+      );
       draw();
     }
   }

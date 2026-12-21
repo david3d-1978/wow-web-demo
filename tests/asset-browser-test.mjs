@@ -62,6 +62,159 @@ try {
     );
   };
   await page.goto(base);
+  assert.deepEqual(await page.locator('nav a').evaluateAll((links) => links.map((a) => a.pathname)), [
+    '/collections',
+    '/resources',
+    '/maps',
+  ]);
+  await wait(
+    () =>
+      document.querySelectorAll('.art img.ready').length === 3 && document.querySelector('#panorama .on'),
+  );
+  assert.equal(await page.locator('canvas').count(), 0);
+  await shot('home');
+  assert.equal(await page.getAttribute('html', 'lang'), 'zh-CN');
+  await click('#language');
+  await page.reload();
+  assert.equal(await page.getAttribute('html', 'lang'), 'en');
+  assert.equal(await page.innerText('h1'), 'Asset Explorer');
+  await page.goto(base + 'resources');
+  assert.equal(await page.innerText('#sectionName'), 'Asset Browser');
+  assert.match(await page.getAttribute('#query', 'placeholder'), /Search/);
+  await click('#language');
+  await click('header .brand');
+  await wait(() => document.querySelector('#panorama .on'));
+  assert.equal(await page.innerText('h1'), '魔兽世界资源浏览器');
+  await click('#slides button:nth-child(2)');
+  await wait(() => document.querySelector('#panorama .on[data-index="1"]'));
+  await click('#motion');
+  assert.equal(await page.getAttribute('#motion', 'aria-pressed'), 'false');
+  await click('#help');
+  await page.keyboard.press('Escape');
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await shot('home-mobile');
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await click('#collections');
+  await click('#setsMode');
+  await wait(() => document.querySelector('#progress')?.hidden);
+  assert.equal(await page.locator('#role option').count(), 13);
+  assert.equal(await page.locator('#tiers button').count(), 36);
+  assert.equal(await page.innerText('#name'), '力量');
+  const versions = () => page.locator('#variant option').allTextContents();
+  await click('#tiers [data-tier="13"]');
+  assert.deepEqual(await versions(), ['随机', '普通', '英雄']);
+  assert.equal(await page.inputValue('#variant'), '631');
+  await click('#tiers [data-tier="19"]');
+  await wait(() => location.hash === '#939-0' && document.querySelector('#progress').hidden);
+  assert.deepEqual(await versions(), ['随机', '普通', '英雄', '史诗']);
+  assert.equal(await page.locator('#files a[href="/resources#1366749"]').count(), 1);
+  assert.equal(await page.locator('#files a[href="/resources#1368861"]').count(), 1);
+  await page.selectOption('#action', '5');
+  await shot('t19-mythic');
+  await click('#language');
+  assert.deepEqual(await versions(), ['Raid Finder', 'Normal', 'Heroic', 'Mythic']);
+  assert.equal(await page.inputValue('#variant'), '939');
+  assert.equal(await page.inputValue('#action'), '5');
+  assert.equal(await page.locator('#role option:checked').textContent(), 'Warrior');
+  await click('#language');
+  const waitForGear = () => wait(() => document.querySelector('#progress')?.hidden);
+  const waitForRider = () =>
+    wait(() => document.querySelector('#rideStatus')?.textContent.includes('骑乘 · 91'));
+  await page.selectOption('#mainHand', 'blade');
+  await waitForGear();
+  await page.selectOption('#offHand', 'lion');
+  await waitForGear();
+  assert.equal(await page.locator('#files a[href="/resources#142939"]').count(), 1);
+  await click('#tryRide');
+  await waitForRider();
+  assert.equal(await page.inputValue('#rideQuality'), '939');
+  assert.equal(await page.inputValue('#offHand'), 'lion');
+  const loads = [];
+  const noteModel = (r) => {
+    if (r.url().includes('/api/model?')) loads.push(r.url());
+  };
+  page.on('request', noteModel);
+  await click('[data-motion=fly]');
+  await page.selectOption('#mainHand', 'frostmourne');
+  await waitForRider();
+  assert.equal(await page.inputValue('#offHand'), '');
+  assert(await page.isDisabled('#offHand'));
+  assert.equal(await page.getAttribute('[data-motion=fly]', 'aria-pressed'), 'true');
+  await shot('armored-flight');
+  await click('#results [data-display="2404"]');
+  await waitForRider();
+  await click('[data-motion=run]');
+  assert.equal(await page.locator('#particles').isVisible(), true);
+  assert.equal(loads.length, 1);
+  assert(!loads[0].includes('rider='));
+  page.off('request', noteModel);
+  await click('#rideHelm');
+  await waitForRider();
+  await click('#setsMode');
+  await waitForGear();
+  assert.equal(await page.inputValue('#mainHand'), 'frostmourne');
+  assert.equal(await page.getAttribute('#helm', 'aria-pressed'), 'false');
+  assert.equal(await page.getAttribute('#tryRide', 'href'), '/collections#125614?mount=2404');
+  await page.selectOption('#mainHand', 'blade');
+  await page.selectOption('#offHand', 'saber');
+  await waitForGear();
+  assert.equal(await page.locator('#files a[href="/resources#298704"]').count(), 1);
+  await click('#tryRide');
+  await waitForRider();
+  assert.equal(await page.inputValue('#offHand'), 'saber');
+  // Capture the share action inside the test page without touching the OS clipboard.
+  await page.evaluate(() =>
+    Object.defineProperty(navigator, 'clipboard', {
+      value: {
+        writeText: async (link) => {
+          window.sharedLook = link;
+        },
+      },
+    }),
+  );
+  await click('#share');
+  const shared = await page.evaluate(() => window.sharedLook);
+  assert.equal(new URL(shared).searchParams.get('raid'), '939');
+  await click('#clearLook');
+  await waitForRider();
+  assert.equal(await page.inputValue('#mainHand'), '');
+  assert.equal(await page.inputValue('#rideTier'), '');
+  await page.goto(shared);
+  await waitForRider();
+  assert.equal(await page.inputValue('#rideQuality'), '939');
+  assert.equal(await page.inputValue('#offHand'), 'saber');
+  assert.equal(await page.isChecked('#rideHelm'), false);
+  await click('#clearLook');
+  await waitForRider();
+  await click('#setsMode');
+  await waitForGear();
+  await page.fill('#query', '烈毒之渊');
+  await wait(() => location.hash === '#5888-0' && document.querySelector('#progress').hidden);
+  assert.equal(await page.locator('#parts div').count(), 9);
+  await page.selectOption('#variant', '5886');
+  await page.selectOption('#race', 'bloodElf');
+  await page.selectOption('#sex', 'Female');
+  await wait(() => location.hash === '#5886-0' && document.querySelector('#progress').hidden);
+  await page.reload();
+  await wait(() => document.querySelector('#progress')?.hidden);
+  assert.equal(await page.inputValue('#variant'), '5886');
+  assert.equal(await page.innerText('#note'), '');
+  await click('#helm');
+  await shot('raid');
+  await page.selectOption('#role', '12');
+  await wait(() => document.querySelector('#progress').hidden);
+  assert.equal(await page.locator('#tiers button').count(), 14);
+  await click('#mountMode');
+  await click('header .brand');
+  await click('#resources');
+  assert.equal(
+    await page.locator('#filters [data-type=mount],#filters [data-type=map],#mapMode').count(),
+    0,
+  );
+  assert(await page.isHidden('#collectionTabs'));
+  await wait(() => document.querySelector('#results [data-id="4665405"]'));
+  assert.equal(await page.locator('#results i.map').count(), 0);
   const api = async (path, headers = {}) => page.request.get(base + 'api/' + path, { headers });
   const first = await api('audio?id=567522', { Range: 'bytes=0-3' });
   assert.equal(first.status(), 206);
@@ -118,11 +271,17 @@ try {
   await shot('localized');
   await click('#skinPrev');
   await wait(() => document.querySelector('#name').textContent.includes('魔能火鹰'));
-  // A future client may make these files public. Exercise the locked view
-  // while this build still has a public display but private M2 and BLP blocks.
+  // Display associations are versioned. Availability also depends on local data.
+  // Name and numeric lookup must report the same status on this installation.
   const parrots = await zh('永恒鹦鹉玛奇特', 'all');
   if (status.version === '12.1.7.71423') {
-    for (const id of [8424674, 8424687, 8424677]) assert(parrots.some((e) => e.id === id && e.encrypted));
+    for (const id of [8424674, 8424687, 8424677]) {
+      const named = parrots.find((entry) => entry.id === id);
+      assert.equal(named?.match || named?.label, '永恒鹦鹉玛奇特');
+      const [byID] = await zh(String(id), 'all');
+      assert.equal(byID.id, id);
+      assert.equal(named.encrypted, byID.encrypted);
+    }
   }
   if (parrots.some((e) => e.id === 8424674 && e.encrypted)) {
     const attempted = [];
@@ -154,6 +313,108 @@ try {
     assert.equal(blocked.status(), 422);
     assert.match((await blocked.json()).error, /加密/);
   }
+  // Mounts have their own list and no stale M2 filters.
+  await page.fill('#query', '');
+  await click('[data-type=m2]');
+  await wait(() => document.querySelector('#results .item:not([data-display])'));
+  await click('header .brand');
+  await click('#collections');
+  await wait(() => document.querySelector('#results .item[data-display]'));
+  assert.equal(await page.locator('#results .item:not([data-display])').count(), 0);
+  assert.match(await page.textContent('#page'), /共 \d+ 条/);
+  const mountRows = await zh('火鹰', 'mount');
+  assert.deepEqual(
+    mountRows.filter((r) => r.id === 514089).map((r) => r.mountDisplay),
+    [38031, 38032, 38046],
+  );
+  const mountTest = async (name, id, display) => {
+    await page.fill('#query', name);
+    await page.press('#query', 'Enter');
+    await click('#results [data-display="' + display + '"]');
+    await page.waitForFunction(
+      (hash) =>
+        location.hash === hash &&
+        document.querySelector('#message').hidden &&
+        document.querySelector('#rideStatus').textContent.includes('91'),
+      '#' + id + '?mount=' + display,
+    );
+    assert(await page.isChecked('#rideShow'));
+  };
+  for (const [name, id, display, texture] of [
+    ['岩洞灵翼幼龙', 5143343, 112642, 5143554],
+    ['石铸哨兵', 7320486, 140847, 7550678],
+  ]) {
+    await mountTest(name, id, display);
+    assert.match(await page.innerText('#meta'), /默认定制/);
+    assert.equal(await page.locator('#slots input').first().inputValue(), String(texture));
+    await click('[data-motion=fly]');
+    await shot('ride-' + display);
+  }
+  await click('#language');
+  await mountTest('Corrupted Fire Hawk', 514089, 38046);
+  assert.match(await page.innerText('#name'), /Corrupted Fire Hawk/);
+  const riderCanvas = await page.locator('#viewport canvas').elementHandle();
+  await click('#language');
+  assert(await riderCanvas.evaluate((node) => node.isConnected));
+  assert.equal(await page.inputValue('#query'), 'Corrupted Fire Hawk');
+  assert.match(await page.innerText('#name'), /堕落火鹰/);
+  await mountTest('堕落火鹰', 514089, 38046);
+  assert.equal(await page.locator('#slots input').first().inputValue(), '512367');
+  assert.equal(await page.locator('#particles').isVisible(), true);
+  await click('[data-motion=takeoff]');
+  assert.equal(await page.inputValue('#animation'), '564');
+  await wait(() => document.querySelector('#animation').value === '556');
+  await shot('ride-hawk');
+  await click('[data-motion=land]');
+  await wait(() => document.querySelector('#animation').value === '0');
+  await page.selectOption('#rideRace', 'bloodElf');
+  await page.selectOption('#rideSex', 'Female');
+  await wait(() => document.querySelector('#rideStatus').textContent.includes('91'));
+  await click('#skinPrev');
+  await wait(() => location.hash === '#514089?mount=38032');
+  assert.equal(await page.locator('#slots input').first().inputValue(), '512366');
+  await mountTest('金色狮鹫', 124298, 17697);
+  await click('[data-motion=takeoff]');
+  assert.equal(await page.inputValue('#animation'), '458');
+  await wait(() => document.querySelector('#animation').value === '234');
+  await click('[data-motion=land]');
+  assert.equal(await page.inputValue('#animation'), '464');
+  await wait(() => document.querySelector('#animation').value === '0');
+  await click('#back');
+  await wait(
+    () =>
+      location.hash === '#514089?mount=38032' &&
+      document.querySelector('#rideStatus').textContent.includes('91'),
+  );
+  assert.equal(await page.inputValue('#rideRace'), 'bloodElf');
+  await mountTest('棕马', 125614, 2404);
+  await click('[data-motion=run]');
+  await click('#play');
+  const ridingCanvas = page.locator('#viewport canvas');
+  const mounted = await ridingCanvas.screenshot();
+  await click('#rideShow');
+  await wait(() => document.querySelector('#rideStatus').textContent.includes('仅坐骑'));
+  assert(!mounted.equals(await ridingCanvas.screenshot()));
+  for (const race of ['human', 'bloodElf', 'dwarf', 'nightElf', 'orc', 'undead']) {
+    await page.selectOption('#rideRace', race);
+    for (const sex of ['Male', 'Female']) {
+      await page.selectOption('#rideSex', sex);
+      await wait(() => document.querySelector('#rideStatus').textContent.includes('91'));
+      assert.equal(await page.inputValue('#animation'), '5');
+    }
+  }
+  await page.selectOption('#ridePose', '806');
+  await wait(() => document.querySelector('#rideStatus').textContent.includes('806'));
+  await page.selectOption('#ridePose', 'auto');
+  await shot('riding');
+  await page.goto(base + '#514089?mount=38046');
+  await wait(
+    () =>
+      location.pathname === '/collections' &&
+      document.querySelector('#rideStatus')?.textContent.includes('91'),
+  );
+  await page.goto(base + '#4665405');
+  await wait(() => location.pathname === '/resources' && document.querySelector('#message')?.hidden);
   await page.fill('#query', 'wolf');
   await click('[data-type=m2]');
   await wait(() => document.querySelector('#results [data-id="126487"]'));
@@ -538,11 +799,16 @@ try {
   assert.equal(manifest.focus, 49 * 64 + 31);
   assert(manifest.tiles.some(([x, y, file]) => x === 31 && y === 49 && file === 777832));
   assert.equal((await api('tile?id=775971&col=64&row=48')).status(), 422);
-  await show(777833);
+  await click('header .brand');
+  await click('#maps');
   await settled();
   await wait(() => document.querySelector('#flightStats').textContent.startsWith('4 '));
   assert.equal(await page.inputValue('#mapChoice'), '775971');
   await shot('map');
+  await click('#language');
+  assert.match(await page.innerText('#flightStats'), /tiles/);
+  assert.equal(await page.inputValue('#mapChoice'), '775971');
+  await click('#language');
   const box = await page.locator('#viewport canvas').boundingBox();
   await page.mouse.click(box.x + box.width * 0.1, box.y + box.height * 0.465);
   await wait(() => document.querySelector('#selection span').textContent.includes('189919'));
@@ -595,6 +861,8 @@ try {
   await settled();
   await shot('outland');
   assert.equal(await page.inputValue('#mapChoice'), '828395');
+  await click('header .brand');
+  await click('#resources');
   await page.setViewportSize({ width: 1100, height: 720 });
   await show(4665405);
   await shot('small');

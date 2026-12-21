@@ -58,3 +58,6 @@ listfile.csv.gz
 *.mp4
 /test-results/
 /playwright-report/
+
+# Optional local name supplements
+/locales/*.json

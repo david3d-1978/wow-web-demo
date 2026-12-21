@@ -40,7 +40,8 @@ from engine.formats.blp import blp
 from engine.assets.equipment import MOUNTS, SOUNDS, inventory_assets
 from engine.formats.atlas import assemble, atlas_metadata, records
 from engine.casc.archive import read, chunks, build
-from apps.game import tier_sets
+from apps.game import tier_sets, rides
+from engine.assets import raid_sets
 
 # CASC FileDataIDs only. The browser requests one track at a time.
 MUSIC = {
@@ -372,7 +373,9 @@ def dress_avatar(hero, fid, helms=None):
         struct.unpack_from("<IH", human, u(human, 244) + 40 * i)
         for i in range(u(human, 240))
     )
-    hero["sockets"] = {slot: sockets[slot] for slot in (0, 1, 2, 5, 6, 11)}
+    hero["sockets"] = {
+        slot: sockets[slot] for slot in (0, 1, 2, 5, 6, 11, 12, 53) if slot in sockets
+    }
     hero["leftHand"] = sockets[2]
     # Only helmets have race-specific geometry. Share weapons and shoulders in the browser.
     if helms:
@@ -731,10 +734,19 @@ def bundle(coords=None):
             elif isinstance(coords, str) and coords in LOOKS:
                 name = "avatar-" + coords
                 info = appearance_pack(coords)
+            elif isinstance(coords, str) and coords.startswith("ride-"):
+                name = coords
+                item = rides.actor(rides.mounts()[name])
+                info = dict(actors={name: item}, sounds={}, textures=list(textures))
             elif coords == "firehawk_mount":
                 name = coords
                 bird = model(514089, {11: 512368, 12: 512371, 13: 512374})
                 info = dict(actors={name: bird}, sounds={}, textures=list(textures))
+            elif isinstance(coords, str) and coords.startswith("raid-"):
+                name = coords
+                _, key, body = name.split("-")
+                info = raid_sets.outfit(int(key), body)
+                info["textures"] = list(textures)
             elif coords in tier_sets.PACKS:
                 name = coords
                 info = tier_sets.outfit(name, model, texture)

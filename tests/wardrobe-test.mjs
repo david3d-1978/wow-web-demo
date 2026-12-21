@@ -124,6 +124,36 @@ try {
       for (const tier of [1, 2, 3, 4, 5]) document.querySelector('[data-tier="' + tier + '"]').click();
     });
     await ready();
+    await click('#raidToggle');
+    await click('[data-tier="36"]');
+    await ready();
+    assert.equal(await page.locator('#raidClass option').count(), 13);
+    assert.equal(await page.locator('#raidVariant option').count(), 4);
+    assert.equal(await page.locator('#setParts button').count(), 9);
+    assert.deepEqual(await page.locator('#raidVariant option').allTextContents(), [
+      '随机',
+      '普通',
+      '英雄',
+      '史诗',
+    ]);
+    assert.equal(await page.locator('#raidVariant option:checked').innerText(), '史诗');
+    await page.selectOption('#raidClass', '0');
+    await ready();
+    assert.match(await page.innerText('#setDetail'), /5888/);
+    assert.deepEqual(
+      await page.evaluate(() => demo.mounts.sets.outfit.parts.map((p) => p.slot).sort((a, b) => a - b)),
+      [-1, 5, 6, 11, 53],
+    );
+    await shot('raid');
+    await click('[data-tier="19"]');
+    await ready();
+    assert.equal(await page.inputValue('#raidVariant'), '939');
+    assert.deepEqual(
+      await page.evaluate(() => demo.mounts.sets.outfit.parts.map((p) => p.slot).sort((a, b) => a - b)),
+      [-1, 5, 6, 11, 53],
+    );
+    await click('#raidToggle');
+    await ready();
     await click('#mountTab');
     await wait(() => !demo.mounts.sets.active && !!document.querySelector('.paddock canvas'));
     await key('Escape');

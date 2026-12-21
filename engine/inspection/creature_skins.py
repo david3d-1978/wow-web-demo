@@ -7,14 +7,18 @@ import sys
 from engine.casc.archive import index, read_pos
 
 
-def rows(fid, layout, columns, *, strings=(), parent=False):
+def rows(
+    fid, layout, columns, *, strings=(), parent=False, parent_ids=None, position=None
+):
     """Decode selected fields of fixed-size public records, including optional text.
 
     Each field is (column index, storage mode, array length). Check the layout
     before using column numbers. Keep copy IDs because displays can refer to
     CreatureModelData copies as well as primary rows.
     """
-    data = read_pos(index.locate(fid), public_prefix=True)
+    data = read_pos(
+        position if position is not None else index.locate(fid), public_prefix=True
+    )
     header = struct.unpack_from("<17I", data, 136)
     stride, sections = header[2], header[16]
     if data[:4] != b"WDC5" or header[5] != layout or header[9] & 1 or not sections:
@@ -65,6 +69,8 @@ def rows(fid, layout, columns, *, strings=(), parent=False):
         end = ids + id_size + 8 * ncopy
         if end > len(data) or id_size not in (0, count * 4):
             raise ValueError("Incomplete public DB2 section")
+        if parent_ids is not None and (not parent or ncopy):
+            raise ValueError("Parent subset requires a direct relationship table")
         if parent:
             if rel_size < 12 or end + rel_size > len(data):
                 raise ValueError("Missing DB2 relationships")
@@ -73,9 +79,14 @@ def rows(fid, layout, columns, *, strings=(), parent=False):
                 raise ValueError("Invalid DB2 relationship count")
             parents = {
                 i: p
-                for p, i in struct.iter_unpack("<II", data[end + 12 : end + rel_size])
+                for p, i in struct.iter_unpack(
+                    "<II", memoryview(data)[end + 12 : end + rel_size]
+                )
+                if parent_ids is None or p in parent_ids
             }
-        for i in range(count):
+        for i in range(count) if parent_ids is None else parents:
+            if i >= count:
+                raise ValueError("Invalid DB2 relationship index")
             offset = start + i * stride
             word = int.from_bytes(data[offset : offset + stride], "little")
             row = []
@@ -110,9 +121,14 @@ def models():
     return rows(1365368, 0x0F5449F8, {2: (3, 0)})
 
 
-def displays():
+def displays(*, scale=False, extra=False):
     # CreatureDisplayInfo.ID, ModelID, TextureVariationFileDataID[4]
-    return rows(1108759, 0x7275F5F6, {0: (5, 0), 1: (1, 0), 27: (4, 4)})
+    fields = {0: (5, 0), 1: (1, 0), 27: (4, 4)}
+    if scale:
+        fields[4] = (3, 0)
+    if extra:
+        fields[7] = (5, 0)
+    return rows(1108759, 0x7275F5F6, fields)
 
 
 @lru_cache(maxsize=1)

@@ -1,3 +1,4 @@
+import { dressParts } from '/engine/rendering/raid-sets.js';
 import * as T from '/three/three.module.js';
 import { localLights } from '/engine/rendering/materials.js';
 import { meshEffects, effectPool } from '/engine/animation/model-effects.js';
@@ -393,66 +394,21 @@ export async function loadWorld(scene, progress, renderer, camera) {
   world.openOutfit = async (human, avatar, tier, signal) => {
     const appearance = human.profile.data.appearance;
     const body = appearance?.race ? lookKey(appearance) : 'humanMale';
-    const url = '/data/tier-' + human.role + '-' + tier + '-' + body;
+    const url =
+      typeof tier === 'object'
+        ? '/data/raid-' + tier.id + '-' + body
+        : '/data/tier-' + human.role + '-' + tier + '-' + body;
     const [data, buffer] = await Promise.all([
       request(url + '.json', 'json', signal),
       request(url + '.bin', 'arrayBuffer', signal),
     ]);
     const lease = await pool.acquire(data.textures, undefined, signal);
-    const root = new T.Group(),
-      rigs = [],
-      parts = [];
+    const root = new T.Group();
     const pack = assetPack(root, data, buffer, lease.maps);
-    const sparks = effectPool(root, lease.maps);
-    const owned = [];
-    let elapsed = 0;
-    function dispose() {
-      for (const rig of rigs) {
-        rig.mixer.stopAllAction();
-        rig.mixer.uncacheRoot(rig.mesh);
-        rig.mesh.skeleton.dispose();
-      }
-      for (const { piece } of parts) {
-        piece.removeFromParent();
-        piece.geometry.dispose();
-      }
-      root.removeFromParent();
-      sparks.dispose();
-      for (const mat of owned) mat.dispose();
-      for (const mat of pack.materials.values()) mat.dispose();
-      lease.release();
-    }
-    try {
-      signal.throwIfAborted();
-      for (const [slot, model] of data.parts) {
-        const rig = model.bones ? pack.createRig(model, 'tier', true) : null;
-        const piece = rig?.mesh ?? new T.Mesh(...pack.geometry(model));
-        parts.push({ slot, piece, motion: instanceMotion(model, piece, lease.maps, owned), rig });
-        if (rig) rigs.push(rig);
-        if (hasFX(model)) sparks.add(model, null, rig, piece);
-        avatar.bones[avatar.sockets[slot]].add(piece);
-      }
-      avatar.mesh.parent.add(root);
-      function dress(helm) {
-        for (const { slot, piece } of parts) piece.visible = slot !== 11 || helm;
-        // Crowns, the Aldor collar and Might's open faceguard leave the scalp visible.
-        const open = human.role === 'mage' ? tier < 5 : human.role === 'warrior' && tier === 1;
-        avatar.dress({ head: helm && !open, hands: true, feet: true }, { ...data, maps: lease.maps });
-      }
-      function update(dt, camera) {
-        elapsed += dt;
-        avatar.mesh.updateMatrixWorld(true);
-        for (const rig of rigs) if (rig.mesh.visible) animateRig(rig, dt, camera);
-        for (const { piece, rig, motion } of parts)
-          if (piece.visible)
-            motion?.(rig?.animation ?? 0, rig?.actions[rig.animation]?.time ?? elapsed, dt);
-        sparks.update(dt, camera);
-      }
-      return { dress, update, dispose, sparks, parts };
-    } catch (e) {
-      dispose();
-      throw e;
-    }
+    const open =
+      typeof tier === 'number' &&
+      (human.role === 'mage' ? tier < 5 : human.role === 'warrior' && tier === 1);
+    return dressParts(root, data, pack, lease, avatar, signal, open);
   };
   world.openPopulation = async (region, signal) => {
     const [data, buffer] = await Promise.all([
@@ -460,6 +416,10 @@ export async function loadWorld(scene, progress, renderer, camera) {
       request('/data/' + region + '.bin', 'arrayBuffer', signal),
     ]);
     const lease = await pool.acquire(data.textures, undefined, signal);
+    if (signal?.aborted) {
+      lease.release();
+      signal.throwIfAborted();
+    }
     const geometry = new Map();
     const pack = assetPack(scene, data, buffer, lease.maps, geometry);
     return {

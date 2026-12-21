@@ -7,9 +7,10 @@ from bisect import bisect_right
 from functools import lru_cache
 
 import numpy as np
-from engine.casc.client import configured_home, locate
+from engine.casc.client import configured_home, installation
+from engine.casc.locales import LocaleIndex
 
-game, build, _version = locate(configured_home())
+game, build, _version, _texts, _preferred = installation(configured_home())
 data = game / "Data" / "data"
 config = dict(
     line.split(" = ", 1)
@@ -74,7 +75,7 @@ def read_pos(pos, *, public_prefix=False):
         return result
 
 
-class Index:
+class Index(LocaleIndex):
     """Resolve FileDataID -> content key -> encoding page -> local CASC archive."""
 
     def __init__(self):
@@ -130,31 +131,7 @@ class Index:
             or root[8] != 2
         ):
             raise ValueError("Unsupported or incomplete CASC root")
-        # Retain just the zhCN FileDataIDs and content keys in sorted arrays.
-        ids, contents, protected = [], [], []
-        p = root[4]
-        while p < len(root):
-            n, locale, flags, layout, _ = struct.unpack_from("<4IB", root, p)
-            p += 17
-            if locale & 0x40 and not flags & 0x80 and n:
-                ids.append(
-                    np.cumsum(np.frombuffer(root, "<u4", n, p) + 1, dtype="u4") - 1
-                )
-                contents.append(np.frombuffer(root, "V16", n, p + 4 * n))
-                if layout & 0x08000000:
-                    protected.append(ids[-1])
-            p += n * (20 if layout & 0x10000000 else 28)
-        if p != len(root) or not ids:
-            raise ValueError("Missing zhCN CASC root entries")
-        self.protected = (
-            np.sort(np.concatenate(protected)) if protected else np.empty(0, dtype="u4")
-        )
-        ids = np.concatenate(ids)
-        contents = np.concatenate(contents)
-        del root
-        order = ids.argsort(kind="stable")
-        self.ids = ids[order]
-        self.contents = contents[order]
+        self.load_root(root, _texts, _preferred)
 
     def archive(self, key):
         prefix = np.uint64(int.from_bytes(key[:8], "big"))
@@ -180,16 +157,6 @@ class Index:
                         continue
         raise KeyError("No local encoding")
 
-    @lru_cache(maxsize=32768)
-    def locate(self, fid):
-        i = int(self.ids.searchsorted(np.uint32(fid), side="right")) - 1
-        while i >= 0 and self.ids[i] == fid:
-            try:
-                return self.resolve(bytes(self.contents[i]))
-            except KeyError:
-                i -= 1
-        raise KeyError(f"File {fid} unavailable")
-
     @lru_cache(maxsize=4096)
     def encrypted(self, fid):
         """Only probe flagged files. A DB2 with a public prefix is not wholly locked."""
@@ -212,7 +179,7 @@ class Index:
         return (
             sum(
                 arr.nbytes
-                for arr in (self.ids, self.contents, self.positions, self.prefix)
+                for arr in (self.ids, self.contents, self.masks, self.positions, self.prefix)
             )
             + self.protected.nbytes
             + len(self.pages)

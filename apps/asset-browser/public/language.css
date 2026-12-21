@@ -1,0 +1,84 @@
+header #language {
+  flex: none;
+  width: auto;
+  min-width: 68px;
+  height: 30px;
+  padding: 0 10px;
+  color: var(--accent, #91efdc);
+  border: 1px solid #76cab857;
+  border-radius: 7px;
+  background: #13343569;
+  font:
+    600 13px/1 'Segoe UI',
+    'Microsoft YaHei',
+    sans-serif;
+  cursor: pointer;
+}
+header.wrap #language {
+  color: #ffe2ab;
+  border-color: #eebc7166;
+  background: #24201b6e;
+}
+header #language:hover,
+header #language:focus-visible {
+  border-color: currentColor;
+  filter: brightness(1.15);
+}
+html[lang='en'] #filters button {
+  flex: 1 0 auto;
+  padding-inline: 4px;
+}
+html[lang='en'] #filters {
+  padding-inline: 6px;
+  gap: 2px;
+}
+html[lang='en'] #search {
+  min-width: 0;
+}
+@media (max-width: 1040px) {
+  header #status small {
+    display: none;
+  }
+}
+@media (max-width: 800px) {
+  html[lang='en'] #search {
+    min-width: 100%;
+  }
+  header.wrap #version {
+    display: none;
+  }
+}
+@media (max-width: 530px) {
+  header.wrap .connection {
+    display: none;
+  }
+  header.wrap #language {
+    margin-left: auto;
+  }
+  header #language {
+    min-width: 58px;
+    padding: 0 6px;
+  }
+}
+@media (max-width: 400px) {
+  header:has(#collectionTabs:not([hidden])) .brand b {
+    display: none;
+  }
+}
+
+@media (max-width: 1120px) {
+  html[lang='en'] #filters:not([hidden]) {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+@media (max-width: 560px) {
+  html[lang='en'] #rideActions button {
+    flex-basis: auto;
+    padding-inline: 3px;
+    font-size: 12px;
+  }
+  html[lang='en'] #studio .tools {
+    font-size: 12px;
+  }
+}

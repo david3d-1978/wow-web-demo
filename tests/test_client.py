@@ -45,6 +45,19 @@ class ClientTests(unittest.TestCase):
                 client.locate(f'"{path}"'), (self.home, self.build, "12.1.7")
             )
 
+    def test_text_tags_are_independent_of_speech(self):
+        for tags, expected in (
+            ("zhCN speech enGB text", ("enGB",)),
+            ("enUS text zhCN text", ("zhCN", "enUS")),
+            ("enUS speech", ()),
+        ):
+            with self.subTest(tags=tags):
+                head = self.info.read_text(encoding="utf8").splitlines()[0]
+                self.info.write_text(
+                    f"{head}\nwow|1|{self.build}|12.1.7|{tags}\n", encoding="utf8"
+                )
+                self.assertEqual(client.installation(str(self.home))[3], expected)
+
     def test_incomplete_installation(self):
         for value in ("", str(self.root)):
             with self.assertRaises(ValueError):

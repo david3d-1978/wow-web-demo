@@ -234,6 +234,8 @@ def skeleton(
                     57,
                     59,
                     91,
+                    484,  # Reclined mount
+                    806,  # Chopper
                     654,
                     146,
                     147,
@@ -388,6 +390,8 @@ def model(
     preview=None,
     static_prop=False,
     flying=False,
+    skeleton_override=None,
+    geosets=None,
 ):
     c = dict(chunks(read(fid), False))
     m = c["MD21"]
@@ -408,6 +412,10 @@ def model(
         batch = struct.unpack_from("<BB11H", s, ob + 24 * i)
         section = batch[3]
         gid, level, _, _, start, count = struct.unpack_from("<6H", s, os + section * 48)
+        # Discard unselected customization alternatives before compacting
+        # the vertices. Some complete character meshes exceed 16-bit indices.
+        if geosets is not None and gid not in geosets:
+            continue
         # Alternative Fire Hawk flame meshes. The public displays specify
         # no override, so use the first variation as on the unarmored model.
         if fid == 512303 and gid == 102:
@@ -439,6 +447,7 @@ def model(
             and gid
             not in {
                 2001,
+                2002,
                 2201,
                 2301,
                 1702,
@@ -577,7 +586,7 @@ def model(
                 if not b
                 and a in ((51, 52, 54, 61, 74) if fid in PLAYERS else (60, 66, 67))
             }
-        skel = (
+        skel = skeleton_override or (
             dict(chunks(read(u(c["SKID"])), False))
             if fid == 968705
             or ((fid in PLAYERS or preview is not None) and "SKID" in c)
@@ -596,9 +605,9 @@ def model(
                 external=extra,
                 citizen=citizen,
                 # The mounted Fire Hawk uses the vehicle animation bank.
-                flight_clips=(548, 556, 552, 554)
+                flight_clips=(548, 556, 552, 554, 564, 39)
                 if fid == 514089
-                else (229, 233, 234, 321, 322)
+                else (229, 233, 234, 321, 322, 458, 464)
                 if flying or fid == 124298
                 else (),
                 skel=skel,

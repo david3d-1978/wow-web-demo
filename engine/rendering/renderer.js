@@ -363,7 +363,7 @@ export function assetPack(scene, d, buf, maps, sharedGeometry = null, common = n
           0,
           equipped.head ? 1 : look ? look.hair + 2 : obj.style,
           !obj.custom && obj.bodyKey === 'human' ? 701 : 702,
-          2001,
+          outfit?.pieces && obj.parts.some((p) => p[4].geoset === 2002) ? 2002 : 2001,
           2201,
           2301,
           1702,
@@ -373,14 +373,19 @@ export function assetPack(scene, d, buf, maps, sharedGeometry = null, common = n
           !robe && equipped.feet ? 503 : 501,
         ]);
         if (look) for (const id of faceParts[obj.custom][look.feature]) visible.add(id);
-        if (equipped.back) visible.add(1502);
+        if (equipped.back || outfit?.cloak != null) visible.add(1502);
         mesh.material.forEach((mat, i) => {
           const { geoset, fixedMap, hair } = obj.parts[i][4];
           mat.visible = visible.has(geoset);
           mat.userData.hiddenGeoset = !mat.visible;
           if (hair) mat.map = maps[d.hair[look.color]];
           if (fixedMap) return;
-          mat.map = geoset === 1502 ? gearMaps[capes[equipped.back] ?? capes.cape] : skinMap;
+          mat.map =
+            geoset === 1502
+              ? outfit?.cloak != null
+                ? outfit.maps[outfit.cloak]
+                : gearMaps[capes[equipped.back] ?? capes.cape]
+              : skinMap;
         });
       };
     }
@@ -429,7 +434,17 @@ export function assetPack(scene, d, buf, maps, sharedGeometry = null, common = n
       bodyKey: obj.bodyKey,
       // Copy the actual character (including custom skin) without creating
       // every equippable weapon or sharing the player's material state.
-      previewBody: kind === 'human' ? () => createRig({ ...obj, gear: [] }, 'human') : null,
+      previewBody:
+        kind === 'human'
+          ? (equipped) => {
+              const gear = equipped
+                ? obj.gear.filter(
+                    ([, , , slot, id]) => slot > 2 && equipped[d.equipment.items[id].slot] === id,
+                  )
+                : [];
+              return createRig({ ...obj, gear }, 'human');
+            }
+          : null,
       sockets: obj.sockets,
       height: obj.custom ? obj.bones[obj.sockets[11]][3] + 0.23 : 2.1,
       head: bones[obj.sockets?.[11]],
@@ -447,6 +462,7 @@ export function assetPack(scene, d, buf, maps, sharedGeometry = null, common = n
       weaponHand: bones[obj.sockets?.[1]],
       kind,
       duration: (id) => actions[id]?.getClip().duration || 0,
+      mountInfo: obj.mountInfo,
       seat: obj.seat === undefined ? null : bones[obj.seat],
       billboards: obj.billboards,
       get animation() {

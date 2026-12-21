@@ -4,7 +4,58 @@
 
 **两个应用可分别安装，也可同时运行。** 请自备完整的《魔兽世界》正式服客户端。下载包提供应用源码和安装脚本，运行时直接从本机 CASC 按需读取模型、地图、贴图和声音。
 
+## 实机截图
+
+第一行展示 WowDemo，第二、三行分别展示资源浏览器的中文和英文界面。点击图片可查看大图。
+
+<table>
+  <tr>
+    <td align="center" width="33%">
+      <a href="docs/screenshots/game-character.jpg"><img src="docs/screenshots/game-character.jpg" alt="WowDemo 暗夜精灵女性战士的角色创建与外观定制" width="100%"></a><br>
+      <strong>角色创建</strong>
+    </td>
+    <td align="center" width="33%">
+      <a href="docs/screenshots/game-goldshire.jpg"><img src="docs/screenshots/game-goldshire.jpg" alt="WowDemo 战士骑乘火鹰飞过闪金镇旅店" width="100%"></a><br>
+      <strong>飞越闪金镇</strong>
+    </td>
+    <td align="center" width="33%">
+      <a href="docs/screenshots/game-stormwind.jpg"><img src="docs/screenshots/game-stormwind.jpg" alt="WowDemo 战士站在暴风城运河边" width="100%"></a><br>
+      <strong>探索暴风城</strong>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="33%">
+      <a href="docs/screenshots/zh-mount.jpg"><img src="docs/screenshots/zh-mount.jpg" alt="中文坐骑预览，战士骑乘猩红角斗士的幼龙，模型 drake2mountgladiator.m2" width="100%"></a><br>
+      <strong>猩红角斗士的幼龙</strong>
+    </td>
+    <td align="center" width="33%">
+      <a href="docs/screenshots/zh-tier36.jpg"><img src="docs/screenshots/zh-tier36.jpg" alt="中文套装试穿，人类男性战士穿戴史诗版翡翠督军的统御" width="100%"></a><br>
+      <strong>人类男战士 · T36 史诗</strong>
+    </td>
+    <td align="center" width="33%">
+      <a href="docs/screenshots/zh-assets.jpg"><img src="docs/screenshots/zh-assets.jpg" alt="中文资源浏览工作区，展示火鹰模型、动画、贴图和引用关系" width="100%"></a><br>
+      <strong>资源浏览 · 火鹰</strong>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="33%">
+      <a href="docs/screenshots/en-mount.jpg"><img src="docs/screenshots/en-mount.jpg" alt="English mount preview with the drake2mountgladiator.m2 model hovering" width="100%"></a><br>
+      <strong>Draconic Gladiator’s Drake</strong>
+    </td>
+    <td align="center" width="33%">
+      <a href="docs/screenshots/en-tier36.jpg"><img src="docs/screenshots/en-tier36.jpg" alt="English fitting room with a male human warrior in Mythic Tier 36 armor" width="100%"></a><br>
+      <strong>Human Warrior · Mythic T36</strong>
+    </td>
+    <td align="center" width="33%">
+      <a href="docs/screenshots/en-home.jpg"><img src="docs/screenshots/en-home.jpg" alt="English home page with Collections, Asset Browser and Maps" width="100%"></a><br>
+      <strong>Asset Explorer</strong>
+    </td>
+  </tr>
+</table>
+
 ## 下载
+
+下方的独立下载包仍为 **v2026.12.21.1**。要体验截图中的坐骑藏品、T36 试穿和双语界面，请使用 [main 分支源码](https://github.com/david3d-1978/wow-web-demo/archive/refs/heads/main.zip)，按[快速开始](#快速开始)配置。
 
 | 应用 | 独立下载 | Windows 启动 | 本机入口 |
 | --- | --- | --- | --- |
@@ -17,7 +68,7 @@
 
 - **暴风城进城更平稳。** 密集地块分批上传贴图，提前准备着色器，减少第一次看到建筑和新材质时的停顿。初次加载仍需等待本机转换，性能会随硬件和视角变化。详见[长帧测量与取舍](docs/resources.md#暴风城进城时的长帧)。
 - 游戏支持按角色保存[火鹰坐骑](docs/mounts-and-streaming.md#角色专属坐骑火鹰)，已拥有的角色可以按 J 召唤，首次使用时加载模型。
-- 资源浏览器支持[中文名搜索](docs/asset-browser.md#用中文找资源)，例如输入「堕落火鹰」可定位对应配色。加密资源会显示状态和可用的公开关联信息。
+- 资源浏览器支持[按客户端名称搜索](docs/asset-browser.md#用中文找资源)，例如输入「堕落火鹰」可定位对应配色。加密资源会显示状态和可用的公开关联信息。
 
 ## 快速开始
 
@@ -30,7 +81,9 @@
 
 **从旧版游戏升级**时先关闭原来的游戏服务，再在新目录中配置并启动。使用同一 Windows 账户即可继续读取 `%LOCALAPPDATA%\GoldshireDemo\characters.sqlite` 中的角色。备份时请先停服，再复制整个 `GoldshireDemo` 目录。资源浏览器不访问角色库。
 
-已验证 Windows、Chrome 和简体中文正式服 12.1.7.71423。其他客户端版本的文件编号或格式可能不同。运行时游戏客户端可以保持关闭。项目不连接游戏服务器，无需输入战网账号或密码。安装路径保存在本机 `wow.local.txt`，也可通过 `WOW_HOME` 指定。移动客户端后执行 `npm run configure` 重新设置。
+两个应用都支持读取简体中文（`zhCN`）、英语（`enUS` / `enGB`）及中英文双语安装。单语用户无需补装另一种语言。双语客户端可在启动前设置 `WOW_LOCALE` 选择资源语言。资源浏览器的界面可另行切换，WowDemo 的任务与操作界面仍为中文。详见[客户端语言和回退规则](docs/client-locales.md)。
+
+本机实测环境为 Windows、Chrome 和简体中文正式服 12.1.7.71423。英文与双语组合使用模拟名称表测试。其他客户端版本的文件编号或格式可能不同。运行时游戏客户端可以保持关闭。项目不连接游戏服务器，无需输入战网账号或密码。安装路径保存在本机 `wow.local.txt`，也可通过 `WOW_HOME` 指定。移动客户端后执行 `npm run configure` 重新设置。
 
 ## 两个应用，共用一个引擎
 
@@ -51,7 +104,7 @@
 
 | 想体验的内容 | 指南 |
 | --- | --- |
-| 职业训练、技能书、天赋与装备 | [远程职业](docs/ranged.md) · [职业装备](docs/class-gear.md) · [T1–T5 套装试穿](docs/wardrobe.md) |
+| 职业训练、技能书、天赋与装备 | [远程职业](docs/ranged.md) · [职业装备](docs/class-gear.md) · [T1～T36 全职业套装试穿](docs/wardrobe.md) |
 | 矿洞与任务 | [金牙与波尼斯的项链](docs/kobold-mines.md) · [西部荒野](docs/westfall.md) · [死亡矿井](docs/deadmines.md) |
 | 城市、地图与旅行 | [暴风城](docs/stormwind.md) · [世界地图](docs/world-map.md) · [坐骑](docs/mounts-and-streaming.md) · [航线](docs/flight.md) · [自由飞行](docs/free-flight.md) |
 | 天空、灯光和声音 | [昼夜与天气](docs/environment.md) · [区域音乐](docs/music.md) |
@@ -78,7 +131,7 @@
 | 战士的冲锋、英勇打击、雷霆一击、盾牌格挡 | 初始在 2、3、4、5 号位 |
 | 学习与升级技能 | 右键本职业训练师，或点击任务追踪下方的训练师按钮 |
 | 技能书 | P 或右下角卷轴按钮 |
-| 坐骑和套装藏品 | J、Shift+P 或点击「藏品」。可拖动坐骑到动作栏，也可试穿未获得的套装 |
+| 坐骑和套装藏品 | J、Shift+P 或点击「藏品」。可拖动坐骑到动作栏，在「套装 → 全职业图鉴」试穿团本外观 |
 | 音乐与天气 | Ctrl+M 开关背景音乐，按 / 调整音量或选择天气 |
 | 乘坐狮鹫 | 右键狮鹫管理员，点击飞行地图中的绿色站点或乘坐按钮 |
 | 自由飞行 | 8 级获得金色狮鹫后，空格起飞与上升，X 下降，松开悬停，再按坐骑快捷键自动降落 |
@@ -188,7 +241,7 @@
 
 ### 坐骑和东路试骑
 
-按 **J** 预览坐骑，拖动模型可旋转视角。棕色马默认已收集，地面移动速度提高 60%。选择「召唤坐骑」，或把列表中的坐骑图标拖到动作栏。攻击、施放战士技能、进入战斗或按 Home 回镇会自动下马。
+按 **J** 打开[坐骑藏品](docs/mounts-and-streaming.md#从图鉴收藏坐骑)。按客户端名称搜索，例如「堕落火鹰」或 `Corrupted Fire Hawk`，按地面或飞行筛选。预览当前角色骑乘效果，拖动旋转，滚轮缩放。图鉴坐骑点「收藏」后可召唤，收藏和快捷栏随角色保存。棕色马默认已收集，地面移动速度提高 60%。选择「召唤坐骑」，或把列表中的坐骑图标拖到动作栏。攻击、施放战士技能、进入战斗或按 Home 回镇会自动下马。
 
 达到 7 级后找马厩管理员艾登接受「东路试骑」。骑上棕色马，沿镇东大路绕过旅店，按小地图金色菱形和屏幕方向提示前往试骑点。进入金色圆环后可以按 Home 回镇交付。千金马直接加入藏品，背包已满也可领取。解锁记录和快捷栏随角色存档保留。
 

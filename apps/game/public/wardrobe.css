@@ -252,3 +252,69 @@
     transform: translate(-50%, -50%) scale(0.46);
   }
 }
+
+#setScope {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 5px;
+}
+#setScope #setClass {
+  font-size: 14px;
+}
+#raidToggle,
+#raidFilters select {
+  color: #ffdf95;
+  background: #302216;
+  border: 1px solid #8b6738;
+  border-radius: 4px;
+  padding: 5px;
+  cursor: pointer;
+}
+#raidToggle:hover,
+#raidToggle[aria-pressed='true'] {
+  background: #63291a;
+}
+#raidFilters:not([hidden]) {
+  display: flex;
+  gap: 4px;
+  margin: 0 0 6px;
+}
+#raidFilters select {
+  flex: 1;
+  min-width: 0;
+}
+#wardrobe.catalog #setList {
+  height: 369px;
+  overflow-y: auto;
+  scrollbar-color: #996834 #19130b;
+}
+#wardrobe.catalog #setList button {
+  height: 62px;
+  grid-template-columns: 42px minmax(0, 1fr);
+  gap: 6px;
+}
+#wardrobe.catalog #setList strong,
+#wardrobe.catalog #setList small {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+#wardrobe.catalog #setName {
+  font-size: 18px;
+  letter-spacing: 0;
+  max-width: 335px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+#wardrobe.catalog #setParts button {
+  font-size: 11px;
+}
+
+#setParts button.raidPiece img {
+  filter: none;
+  opacity: 1;
+  border-color: #985ab9;
+}

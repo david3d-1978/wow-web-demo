@@ -172,6 +172,19 @@ CONSUMABLES = [
 ]
 
 
+WEAPON_KINDS = {
+    "sword": "blade ember sentinel saber barb buzzBlade militiaBlade",
+    "axe": "reaver",
+    "mace": "tenderizer",
+    "greatsword": "claymore frostmourne",
+    "greataxe": "rockSlicer taskAxe battleAxe",
+    "maul": "rockMace smiteHammer warHammer",
+    "polearm": "pike harpoon",
+    "staff": "apprenticeStaff",
+    "bow": "shortBow",
+}
+
+
 def inventory_assets(blp, texture, save_image):
     from PIL import Image
 
@@ -197,17 +210,7 @@ def inventory_assets(blp, texture, save_image):
             armor=armor,
             hp=hp,
         )
-    for kind, keys in {
-        "sword": "blade ember sentinel saber barb buzzBlade militiaBlade",
-        "axe": "reaver",
-        "mace": "tenderizer",
-        "greatsword": "claymore frostmourne",
-        "greataxe": "rockSlicer taskAxe battleAxe",
-        "maul": "rockMace smiteHammer warHammer",
-        "polearm": "pike harpoon",
-        "staff": "apprenticeStaff",
-        "bow": "shortBow",
-    }.items():
+    for kind, keys in WEAPON_KINDS.items():
         for key in keys.split():
             items[key]["weapon"] = kind
             items[key]["hands"] = 1 if kind in ("sword", "axe", "mace") else 2
