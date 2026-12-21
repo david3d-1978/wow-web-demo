@@ -1,3 +1,5 @@
+**简体中文** · [English](README.en.md)
+
 # WoW Web Demo · 闪金镇与 CASC 资源浏览器
 
 同一个本地客户端，两种使用方式。想体验战斗、任务和飞行，可以从闪金镇出发，穿过艾尔文森林，前往暴风城或死亡矿井。想研究场景是怎样构成的，可以在资源浏览器里飞到一栋建筑，点选模型，再沿材质引用找到它使用的贴图。
@@ -367,7 +369,7 @@ npm start
 
 - Node 服务和 npm 脚本优先使用项目内的 `.venv`。如需直接执行 Python 检查，可先激活该环境，或将下面的 `python` 替换为 `.\.venv\Scripts\python.exe`。
 - 如果不希望保存路径，可用 `$env:WOW_HOME = 'C:\Games\World of Warcraft'` 替代配置命令，再执行 `npm run assets` 和 `npm start`。`WOW_HOME` 优先于本机配置。若更改配置后仍读取旧路径，请在当前 PowerShell 执行 `Remove-Item Env:WOW_HOME` 后重启服务。
-- `npm run test:config` 可在没有客户端、未安装 Python 三方依赖的情况下测试路径识别和配置保护。其余带游戏场景的测试需要本地客户端，浏览器测试需要安装 Chrome。
+- `npm run test:config` 安装 Python 依赖后可在没有客户端的情况下测试路径识别、语言选择和配置保护。其余带游戏场景的测试需要本地客户端，浏览器测试需要安装 Chrome。
 - 服务端按字节计量的 LRU 默认上限为 320 MiB。可在启动前设置 `$env:WOW_CACHE_MB = "256"`。内存索引、转换过程、浏览器和显存另计。[本地统计](http://127.0.0.1:5188/data/stats.json)显示实时缓存占用及淘汰次数。
 - `npm run assets` 仅在内存中验证场景转换，`npm run test:assets` 检查 LRU 淘汰、并发合并、暴风城往返和无资源文件写入。
 - `npm run test:m2` 用火鹰、霍格和千金马检查游戏中的分层材质、UV 动画、挂点特效、拖尾重置和反复加载回收。`npm run test:browser` 验证独立资源浏览器。
