@@ -26,9 +26,21 @@ try {
   });
   await page.goto('http://127.0.0.1:' + server.address().port + '/?test');
   const wait = (fn) => page.waitForFunction(fn, null, { timeout: 12000 });
+  // The last pass is now a fullscreen postprocess quad. Sample the actual
+  // world draw before that pass resets Three.js's per-render statistics.
+  await page.waitForFunction(() => window.demo?.scene, null, { timeout: 60000 });
+  await page.evaluate(() => {
+    const { scene } = demo;
+    const after = scene.onAfterRender;
+    scene.onAfterRender = function (renderer, ...args) {
+      after.call(this, renderer, ...args);
+      demo.sceneTriangles = renderer.info.render.triangles;
+      if (demo.sceneTriangles > 10000) scene.onAfterRender = after;
+    };
+  });
   await page.waitForFunction(
     () =>
-      window.demo?.renderer.info.render.triangles > 10000 &&
+      demo.sceneTriangles > 10000 &&
       ['wolf', 'boar'].every((kind) => demo.animals.some((a) => a.kind === kind)),
     null,
     { timeout: 60000 },
