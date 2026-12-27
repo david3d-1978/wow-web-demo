@@ -60,6 +60,16 @@ def reflection_mask(fid):
     return textures.setdefault(f"mask-{fid}", len(textures))
 
 
+def model_packet(result):
+    result["textures"] = [
+        key if slot == i else "neutral"
+        for i, (key, slot) in enumerate(textures.items())
+    ]
+    header = json.dumps(result, separators=(",", ":"), allow_nan=False).encode()
+    header += b" " * (-len(header) % 4)
+    return struct.pack("<I", len(header)) + header + blob
+
+
 def encode_texture(key, compact=False):
     im = blp(int(key.rsplit("-", 1)[-1]), 256 if compact else None)
     # Preserve RGB even at alpha zero, or use alpha as a reflection mask.
@@ -146,6 +156,7 @@ def skeleton(
     player=False,
     preview=None,
     selected=None,
+    ranged=False,
 ):
     # M2CompBone pivots are in model space. Three bones use offsets from their parents.
     # SKEL separates bone tracks and sequence headers into two address spaces.
@@ -192,6 +203,7 @@ def skeleton(
         skip = (
             (
                 sid != 0
+                and not (ranged and sid in (160, 161) and duration and not flags & 64)
                 if scenery
                 else (not skel or player)
                 and sid
@@ -356,6 +368,8 @@ def material_layers(m, tx, skins, batch, lookup, fx, tex, blend):
             fx["missingLayer"] = layer
             return
         name = "glow" if layer == 2 else "env" if coord == "E" else "overlay"
+        if layer == 3:
+            name = "coverage"
         fx[name] = texture(file)
         fx[name + "Type"] = slot
     if pixel in m2_layers.BASE_MASK and blend in (0, 3, 5, 6) and tex not in AVATARS:
@@ -368,16 +382,44 @@ def material_layers(m, tx, skins, batch, lookup, fx, tex, blend):
         fx.update(shader=shader, pixel=pixel, coords=coords, edge=edge, wrap=wrap)
 
 
-def bind_effects(item, parts, skins, selected):
+def bind_effects(item, parts, skins, selected, variants=None, particle_colors=None):
     # The browser filters geosets before reaching this same packing step.
     item["uvAnimations"] = {}
     bones = len(item["bones"]) if "bones" in item else u(parts["MD21"], 44)
     item["emitters"], item["ribbons"], item["effectIssues"] = extract(
-        parts, bones, skins or {}, selected, item["parts"], item["uvAnimations"]
+        parts,
+        bones,
+        skins or {},
+        selected,
+        item["parts"],
+        item["uvAnimations"],
+        variants,
+        particle_colors,
     )
     for e in item["emitters"] + item["ribbons"]:
         for layer in [e, *e.get("layers", [])]:
             layer["texture"] = texture(layer["texture"])
+
+
+def _frostmourne_mist(emitters, vertices):
+    """Equipment-only art direction. Keep the raw M2 preview unmodified."""
+    tip = float(vertices[:, 0].max())
+    width = 2 * float(np.abs(vertices[:, 1]).max())
+    for e in emitters:
+        if e["texture"] != textures.get(145520) or e["bone"] not in (8, 10, 12):
+            continue
+        distance = tip - e["position"][0]
+        if distance <= 0 or e["life"] <= 0:
+            continue
+        # These stationary mist emitters have unrotated bones. The M2
+        # emitter basis turns -Y into blade-local +X. Reach the tip as
+        # opacity fades out, and let wisps pass on both sides of the mesh.
+        e.update(
+            local=True,
+            follow=None,
+            width=width,
+            gravity=[0, -2 * distance / e["life"] ** 2, 0],
+        )
 
 
 def model(
@@ -392,8 +434,13 @@ def model(
     flying=False,
     skeleton_override=None,
     geosets=None,
+    model_parts=None,
+    skybox=False,
+    variants=None,
+    particle_colors=None,
+    body_atlas=False,
 ):
-    c = dict(chunks(read(fid), False))
+    c = model_parts or dict(chunks(read(fid), False))
     m = c["MD21"]
     s = read(u(c["SFID"]))
     n, p = pair(m, 60)
@@ -408,6 +455,20 @@ def model(
     indices = []
     ns, os = pair(s, 28)
     nb, ob = pair(s, 36)
+    if variants:
+        groups = {struct.unpack_from("<H", s, os + i * 48)[0] for i in range(ns)}
+        # Preserve lone base sections even when a variant exists only for
+        # PGD1 particles. Select alternatives only within their own group.
+        choices = {gid // 100 for gid in groups if gid % 100 == 2}
+        filtered = {
+            gid
+            for gid in groups
+            if gid // 100 in choices
+            and gid // 100 in variants
+            and gid % 100 != variants[gid // 100]
+        }
+        if filtered and groups - filtered:
+            geosets = (groups if geosets is None else geosets) - filtered
     for i in range(nb):
         batch = struct.unpack_from("<BB11H", s, ob + 24 * i)
         section = batch[3]
@@ -420,26 +481,31 @@ def model(
         # no override, so use the first variation as on the unarmored model.
         if fid == 512303 and gid == 102:
             continue
-        if fid == 968705 and gid not in {
-            0,
-            1,
-            101,
-            201,
-            401,
-            702,
-            1301,
-            1601,
-            1701,
-            1801,
-            2201,
-            2401,
-            3201,
-            3301,
-            3601,
-            3701,
-            3901,
-            5101,
-        }:
+        if (
+            fid == 968705
+            and geosets is None
+            and gid
+            not in {
+                0,
+                1,
+                101,
+                201,
+                401,
+                702,
+                1301,
+                1601,
+                1701,
+                1801,
+                2201,
+                2401,
+                3201,
+                3301,
+                3601,
+                3701,
+                3901,
+                5101,
+            }
+        ):
             continue
         if (
             fid in PLAYERS
@@ -476,6 +542,11 @@ def model(
         tid = int(lookup[batch[9]])
         kind = u(m, u(m, 84) + 16 * tid)
         tex = (skins or {}).get(kind, u(c["TXID"], 4 * tid))
+        # Type 1 on a merged sleeve samples the dressed character atlas.
+        # Reuse the armor's existing map index until the avatar is bound.
+        atlas = body_atlas and kind == 1 and not tex
+        if atlas:
+            tex = skins.get(2)
         if (custom or preview is not None) and tex == 120792:
             # Some retail builds omit the original male night elf glow.
             try:
@@ -494,6 +565,8 @@ def model(
             blend,
         ]
         fx = dict(flags=flags, unlit=bool(flags & 1))
+        if atlas:
+            fx["bodyAtlas"] = True
         # 0x8003 uses the base UV again for an additive third texture.
         glow_layer = batch[8] == 3 and batch[2] == 0x8003
         if animated:
@@ -554,12 +627,22 @@ def model(
     if any(part[4].get("secondUV") for part in parts):
         item["secondUV"] = pack(vert[:, 10:12])
     if static_prop:
-        # The map browser instances scenery without skeletons or collision hulls.
+        # Only the small collision hull is needed for map travel, not the
+        # prop's skeleton, render mesh copies or animation tables.
+        if u(m, 216) and u(m, 224):
+            item["hull"] = [
+                pack(np.frombuffer(m, "f", 3 * u(m, 224), u(m, 228))),
+                pack(table(m, 216, "H"), "H"),
+            ]
         item["placements"] = props[fid]
         if fid in prop_colors:
             item["tints"] = prop_colors[fid]
         return item
-    if skins and not equipment:
+    if skybox:
+        # Sky layers use their texture/opacity tracks. Avoid packing collision
+        # and full bone clips (up to tens of MiB) for background geometry.
+        pass
+    elif skins and not equipment:
         extra = {}
         if (
             citizen
@@ -605,11 +688,11 @@ def model(
                 external=extra,
                 citizen=citizen,
                 # The mounted Fire Hawk uses the vehicle animation bank.
-                flight_clips=(548, 556, 552, 554, 564, 39)
+                flight_clips=(548, 556, 552, 554, 564, 39, 94)
                 if fid == 514089
-                else (229, 233, 234, 321, 322, 458, 464)
+                else (229, 233, 234, 321, 322, 458, 464, 94)
                 if flying or fid == 124298
-                else (),
+                else (37, 38, 39, 94) if fid in (125614, 125620) else (),
                 skel=skel,
                 player=fid in PLAYERS,
                 preview=preview,
@@ -653,7 +736,8 @@ def model(
                             enabled=channel(m, at + 136, "B", 1),
                         )
                     )
-        if (
+        # Fitted collections bind the avatar skeleton, never their own mixer.
+        if not body_atlas and (
             spell
             or (equipment and (u(m, 296) or u(m, 288)))
             or any(
@@ -662,7 +746,9 @@ def model(
                 for k in range(3)
             )
         ):
-            rig = skeleton(m, True, selected=selected)
+            # A weapon's draw/release tracks are independent of the wearer's
+            # animation IDs. Only embedded, non-alias sequences are eligible.
+            rig = skeleton(m, True, selected=selected, ranged=equipment)
             if spell or equipment or rig["clips"].get(0, [0, []])[1]:
                 item.update(rig)
                 item["skin"] = pack(
@@ -682,7 +768,17 @@ def model(
                 if sid == v == 0 and flags & 32:
                     selected[j] = 0
                     break
-        bind_effects(item, c, skins, selected)
+        bind_effects(item, c, skins, selected, variants, particle_colors)
+        if equipment and fid == 148362:
+            _frostmourne_mist(item["emitters"], vert)
+        if equipment and (not item.get("bones") or body_atlas):
+            # Material-only attachments have no mixer to wrap local time.
+            if item["uvAnimations"] or any("effectTracks" in b[4] for b in parts):
+                for j in selected:
+                    item["animPeriod"] = u(m, u(m, 32) + j * 64 + 4) / 1000
+                    break
+    if item.get("bones"):
+        item["soundModel"] = fid
     return item
 
 
@@ -769,23 +865,162 @@ STORMWIND_TAVERNS = {
 }
 
 
-def wmo(c, locs, selected=None, owns=None, collision=False, cave=False):
+WMO_DETAIL = {6, 7, 8, 9, 11, 12, 15, 17, 18, 19, 20, 22}
+WMO_THIRD_UV = {18, 20, 22}
+
+
+def wmo_material(record):
+    """Map MOMT texture roles to the shared scene/preview material."""
+    flags, shader, _, base, _, _, second, _, _, third, *extra = record
+
+    def optional(fid, opaque=False):
+        if fid:
+            try:
+                return texture(fid, opaque=opaque)
+            except KeyError:
+                pass
+        return None
+
+    fx = dict(wmo=shader, flags=flags & 7, unlit=bool(flags & 1))
+    if shader == 23:
+        # MapObjDFShader: the first slot is the environment, even when
+        # it is zero. The next four are diffuse + gloss, then height maps.
+        diffuse = [optional(fid) for fid in (second, third, *extra[:2])]
+        primary = next((slot for slot in diffuse if slot is not None), None)
+        if primary is None:
+            return None
+        fx.update(
+            surfaces=diffuse,
+            heights=[optional(fid) for fid in extra[2:]],
+            reflection=optional(base, True),
+        )
+        return primary, fx
+    primary = optional(base)
+    if primary is None:
+        return None
+    if shader in (3, 5, 7, 11, 12, 17, 22):
+        fx["reflection"] = optional(third if shader == 7 else second, True)
+    if shader in WMO_DETAIL:
+        fx["detail"] = optional(third if shader in (11, 12, 17, 22) else second)
+    if shader in (18, 20):
+        fx["modulation"] = optional(third)
+    if shader == 22:
+        fx["depthLayers"] = [optional(fid) for fid in extra[:3]]
+    return primary, fx
+
+
+def wmo_ambient(c, layout):
+    """WmoObject::calculateAmbient: MAVG set, first MAVD, then MOHD."""
+    for tag in ("MAVG", "MAVD"):
+        records = c.get(tag, b"")
+        if len(records) < 48:
+            continue
+        offset = 0
+        if tag == "MAVG":
+            for i in range(0, len(records) - 47, 48):
+                if struct.unpack_from("<H", records, i + 36)[0] in (0, layout):
+                    offset = i
+                    break
+        count = 3 if u(records, offset + 32) & 1 else 1
+        colors = np.frombuffer(records, "B", 4 * count, offset + 20).reshape(-1, 4)
+        return (colors[:, 2::-1].ravel() / 255).tolist()
+    return (np.frombuffer(c["MOHD"], "B", 3, 28)[::-1] / 255).tolist()
+
+
+def fix_wmo_light(cv, header, boundary, outside):
+    """WmoGroupGeom::fixColorVertexAlpha, saturated before packing to bytes."""
+    flags = u(header, 60)
+    if not flags & 8:
+        # Older WMOs encode brightness in alpha. Remove the ambient term
+        # before adding room lighting, but preserve portal interpolation.
+        base = 0 if flags & 2 else np.frombuffer(header, "B", 3, 28)[::-1]
+        rgb = cv[:, :3].astype("f")
+        alpha = cv[:, 3:4]
+        if boundary:
+            rgb[:boundary] -= base
+            rgb[:boundary] *= 1 - alpha[:boundary].astype("f") / 255
+        rgb[boundary:] *= 1 + alpha[boundary:].astype("f") / 64
+        rgb[boundary:] -= base
+        rgb *= 0.5
+        cv[:, :3] = np.clip(rgb, 0, 255, out=rgb)
+    cv[boundary:, 3] = 255 if outside else 0
+
+
+def daylight_rooms(c, rooms):
+    """Expose room bounds, pane batches and exterior portals for small buildings."""
+    if not rooms or len(rooms) > 32 or sum(g["t"][1] for g in rooms.values()) > 600000:
+        return
+    bounds = c.get("MOGI", b"")
+    portals = c.get("MOPT", b"")
+    points = c.get("MOPV", b"")
+    refs = defaultdict(list)
+    for i in range(0, len(c.get("MOPR", b"")) - 7, 8):
+        key, neighbor, side = struct.unpack_from("<HHh", c["MOPR"], i)
+        if neighbor in rooms and side in (-1, 1):
+            refs[key].append((neighbor, side))
+    doors = defaultdict(list)
+    for key, links in refs.items():
+        if len(links) != 2 or len(portals) < 20 * (key + 1):
+            continue
+        inside = [g for g, _ in links if rooms[g].get("indoor")]
+        if len(inside) != 1:
+            continue
+        # MOPR names the adjacent room. The record pointing outside
+        # carries the sign of the interior half-space.
+        side = next(s for g, s in links if g != inside[0])
+        first, n, x, y, z, _ = struct.unpack_from("<HH4f", portals, 20 * key)
+        if not 3 <= n <= 16 or abs(z) > 0.45 or len(points) < 12 * (first + n):
+            continue
+        poly = np.frombuffer(points, "<f4", 3 * n, 12 * first).reshape(-1, 3)
+        size = np.ptp(poly, axis=0)
+        if not (1.7 <= size[2] <= 8 and 0.85 <= np.linalg.norm(size[:2]) <= 9):
+            continue
+        normal = np.array([x, y, z]) * side
+        if not np.isfinite(poly).all() or not np.isfinite(normal).all():
+            continue
+        if np.dot(np.cross(poly[1] - poly[0], poly[2] - poly[0]), normal) < 0:
+            poly = poly[::-1]
+        doors[inside[0]].append(poly.tolist())
+    if not doors and not any(
+        any(len(p) > 4 and p[4].get("window") for p in g["parts"])
+        for g in rooms.values()
+        if g.get("indoor")
+    ):
+        return
+    for i, g in rooms.items():
+        if g.get("indoor") and len(bounds) >= 32 * (i + 1):
+            g["daylight"] = dict(
+                building=u(c["MOHD"], 32),
+                bounds=struct.unpack_from("<6f", bounds, 32 * i + 4),
+                doors=doors.get(i, []),
+            )
+
+
+def wmo(c, locs, selected=None, owns=None, collision=False, cave=False, doodads=None):
     groups = []
+    rooms = {}
     interior_props = set()
-    ambient = np.frombuffer(c["MOHD"], "B", 3, 28)[::-1] / 255
+    referenced = defaultdict(list)
+    ambient = wmo_ambient(c, locs[0][-1])
+    materials = {}
+    motion = c.get("MOUV", b"")
     for index, gid in enumerate(np.frombuffer(c["GFID"], "I")[: u(c["MOHD"], 4)]):
         if not gid or (selected is not None and index not in selected):
             continue
         group = dict(chunks(read(gid)))["MOGP"]
-        # MOTV and MOCV occur once per layer. Layer 0 holds diffuse UVs and
-        # baked lighting even where a second, mostly unused UV set exists.
-        sub = {}
-        secondary = {}
+        # A secondary MOCV may be present without baked light. MOC2 is a
+        # separate BGRA stream, not a third copy of MOCV.
+        sub, coords, colors = {}, [], []
         for key, data in chunks(group[68:]):
-            if key in sub and key in ("MOTV", "MOCV"):
-                secondary.setdefault(key, data)
-            else:
-                sub[key] = data
+            if key == "MOTV":
+                coords.append(data)
+            elif key == "MOCV":
+                colors.append(data)
+            sub.setdefault(key, data)
+        if colors and u(group, 8) & 4:
+            colors.pop(0)
+        else:
+            sub.pop("MOCV", None)
         if not sub.get("MOBA"):
             continue
         n = len(sub["MOVT"]) // 12
@@ -797,22 +1032,40 @@ def wmo(c, locs, selected=None, owns=None, collision=False, cave=False):
         )
         parts = []
         weight = None
-        if secondary.get("MOTV") and secondary.get("MOCV"):
-            weight = np.frombuffer(secondary["MOCV"], "B").reshape(n, 4)[:, 3]
-        layered = False
+        if colors and len(colors[0]) == n * 4:
+            weight = np.frombuffer(colors[0], "B").reshape(n, 4)[:, 3]
+        layered = modern = third_uv = False
         for large, start, count, first, last, flags, legacy in struct.iter_unpack(
             "<10xHI3HBB", sub["MOBA"]
         ):
             # Post-Legion SMOBatch repurposes the last bounding-box word.
             mat = large if flags & 2 else legacy
-            shader, blend, tex = struct.unpack_from("<3I", c["MOMT"], 64 * mat + 4)
-            if not tex:
+            record = struct.unpack_from("<16I", c["MOMT"], 64 * mat)
+            shader, blend, tex = record[1:4]
+            speed = (
+                struct.unpack_from("<4f", motion, mat * 16)
+                if len(motion) >= (mat + 1) * 16
+                else None
+            )
+            if shader in WMO_DETAIL or shader in (1, 2, 3, 5, 23):
+                if mat not in materials:
+                    materials[mat] = wmo_material(record)
+                if not materials[mat]:
+                    continue
+                primary, fx = materials[mat]
+                part = [primary, start, count, blend, fx]
+                modern |= shader == 23
+                layered |= shader in WMO_DETAIL
+                third_uv |= shader in WMO_THIRD_UV
+            elif tex:
+                part = [texture(tex, opaque=blend == 0), start, count, blend]
+            else:
                 continue
-            part = [texture(tex, opaque=blend == 0), start, count, blend]
             # TwoLayerDiffuseOpaque uses MOCV2.a as the primary layer weight.
             # Skip the extra sampler and attributes for fully primary batches.
             if (
                 shader == 13
+                and len(coords) > 1
                 and weight is not None
                 and np.any(weight[first : last + 1] != 255)
             ):
@@ -820,6 +1073,14 @@ def wmo(c, locs, selected=None, owns=None, collision=False, cave=False):
                 if tex2:
                     part.append(dict(layer=texture(tex2, opaque=True)))
                     layered = True
+            if record[0] & 3 and (len(part) == 4 or "flags" not in part[4]):
+                if len(part) == 4:
+                    part.append({})
+                part[4].update(flags=record[0] & 7, unlit=bool(record[0] & 1))
+            if speed and any(speed) and np.isfinite(speed).all():
+                if len(part) == 4:
+                    part.append({})
+                part[4]["wmoScroll"] = speed
             if tex in WINDOWS:
                 if len(part) == 4:
                     part.append({})
@@ -831,19 +1092,43 @@ def wmo(c, locs, selected=None, owns=None, collision=False, cave=False):
         if cave:
             entry["cave"] = True
         if collision or cave:
-            # MOPY has one pair (flags, material) per triangle. Keep the
-            # invisible collision faces and omit decorative, non-solid ones.
-            flags = np.frombuffer(sub["MOPY"], "B")[::2]
+            # MPY2 widens each (flags, material) pair to two uint16s.
+            # Keep invisible collision faces and omit decorative details.
             faces = np.frombuffer(sub["MOVI"], "H").reshape(-1, 3)
-            entry["collision"] = pack(faces[(flags & 4) == 0], "H")
-        if layered:
-            entry.update(
-                layerUV=pack(np.frombuffer(secondary["MOTV"], "f")),
-                layerWeight=pack(weight, "B"),
-            )
+            if "MPY2" in sub:
+                flags = np.frombuffer(sub["MPY2"], "<u2")[::2]
+            else:
+                flags = np.frombuffer(sub.get("MOPY", b""), "B")[::2]
+            if len(flags) == len(faces):
+                entry["collision"] = pack(faces[(flags & 4) == 0], "H")
+        if layered or modern:
+            # Large tiled UVs lose their fractional part at half precision.
+            sets = 4 if modern else 3 if third_uv else 2
+            uv = [
+                pack(np.frombuffer(buf, "f")) if len(buf) == n * 8 else None
+                for buf in coords[1:sets]
+            ]
+            if uv:
+                entry["layerUV"] = uv[0]
+            if layered:
+                entry["layerWeight"] = pack(
+                    weight if weight is not None else np.full(n, 255, "B"), "B"
+                )
+            if modern or third_uv:
+                entry["surfaceUV"] = uv[1:]
+            if modern:
+                if len(sub.get("MOC2", b"")) == n * 4:
+                    entry["surfaceWeights"] = pack(np.frombuffer(sub["MOC2"], "B"), "B")
+                else:
+                    entry["surfaceWeights"] = pack(np.tile([0, 0, 255, 0], (n, 1)), "B")
+        if doodads is not None:
+            entry["room"] = index
+            for ref in np.frombuffer(sub.get("MODR", b""), "H").tolist():
+                referenced[ref].append(index)
         outside = bool(u(group, 8) & 0x48)
         if not outside:
             entry["indoor"] = True
+            entry["audioRoom"] = [u(c["MOHD"], 32), u(group, 56)]
             if u(c["MOHD"], 32) in INN_WMOS or u(group, 56) in STORMWIND_TAVERNS:
                 entry["inn"] = True
             interior_props.update(np.frombuffer(sub.get("MODR", b""), "H").tolist())
@@ -856,24 +1141,43 @@ def wmo(c, locs, selected=None, owns=None, collision=False, cave=False):
                 if trans
                 else 0
             )
-            cv[boundary:, 3] = 255 if outside else 0
-            entry.update(light=pack(cv, "B"), ambient=ambient.tolist())
+            fix_wmo_light(cv, c["MOHD"], boundary, outside)
+            entry.update(light=pack(cv, "B"), ambient=ambient)
+        elif not outside and (c.get("MAVG") or c.get("MAVD")):
+            entry.update(light=pack(np.zeros((n, 4), "B"), "B"), ambient=ambient)
         groups.append(entry)
+        rooms[index] = entry
+    if not cave and u(c["MOHD"], 4) <= 32:
+        daylight_rooms(c, rooms)
     for loc in locs:
         for i in {0, loc[-1]}:
             if 32 * i + 28 > len(c.get("MODS", b"")):
                 continue
             start, n = pair(c["MODS"], 32 * i + 20)
             for j in range(start, start + n):
+                if doodads is not None and j not in referenced:
+                    continue
+                if (j + 1) * 40 > len(c.get("MODD", b"")):
+                    break
                 ref, *tr = struct.unpack_from("<I8f", c["MODD"], 40 * j)
                 if owns and not owns(tr[:3]):
                     continue
-                mid = u(c["MODI"], 4 * (ref & 0xFFFFFF))
-                if mid:
-                    if j in interior_props:
-                        prop_colors[mid][len(props[mid])] = list(
-                            c["MODD"][40 * j + 36 : 40 * j + 39][::-1]
-                        )
+                offset = 4 * (ref & 0xFFFFFF)
+                if offset + 4 > len(c.get("MODI", b"")):
+                    continue
+                mid = u(c["MODI"], offset)
+                if not mid:
+                    continue
+                tint = None
+                if j in interior_props:
+                    tint = list(c["MODD"][40 * j + 36 : 40 * j + 39][::-1])
+                if doodads is not None:
+                    # Inspect the WMO in its own coordinates. Leave the ADT
+                    # placement lists untouched and defer M2 reads to demand.
+                    doodads.append([mid, *tr, tint, referenced[j]])
+                else:
+                    if tint is not None:
+                        prop_colors[mid][len(props[mid])] = tint
                     props[mid].append([*tr, *loc[:7]])
     lights = []
     for kind, _, _, _, color, x, y, z, power, *params in struct.iter_unpack(
@@ -956,6 +1260,9 @@ def terrain(col, row, entry, name):
     texids = []
     weights = np.zeros((1024, 1024, 4), np.uint8)
     layers = np.zeros((16, 16, 4), np.uint8)
+    # Keep the original four-layer packet for older terrain. Additional
+    # groups of four layers only allocate masks for chunks that use them.
+    overlays = []
     heights = np.zeros((16, 16, 145), np.float32)
     holes = np.zeros((16, 16, 8), np.uint8)
     areas = np.zeros((16, 16), np.uint32)
@@ -997,15 +1304,30 @@ def terrain(col, row, entry, name):
                 if not bm or liquid[bm + j // 8] & (1 << (j % 8)):
                     water.append([x * 8 + dx + j % w, y * 8 + dy + j // w, z - 55])
         c = dict(chunks(t))
-        for k, (idx, flags, ofs, _) in enumerate(struct.iter_unpack("<4I", c["MCLY"])):
+        for k, (idx, flags, ofs, _) in enumerate(struct.iter_unpack("<4I", c.get("MCLY", b""))):
             fid = ids[idx]
             if fid not in texids:
                 texids.append(fid)
-            layers[y, x, k] = texids.index(fid)
-            if k:
-                weights[y * 64 : y * 64 + 64, x * 64 : x * 64 + 64, k - 1] = alpha(
-                    c["MCAL"][ofs:], flags
-                )
+            slot = texids.index(fid)
+            if k < 4:
+                layers[y, x, k] = slot
+                if k:
+                    weights[y * 64 : y * 64 + 64, x * 64 : x * 64 + 64, k - 1] = alpha(
+                        c["MCAL"][ofs:], flags
+                    )
+                continue
+            page, channel = divmod(k - 4, 4)
+            if page == len(overlays):
+                overlays.append((np.zeros((32, 16, 4), np.uint8), []))
+            info, masks = overlays[page]
+            if channel == 0:
+                # Upper half holds texture indices, lower half the mask
+                # slice and active channel count. Slice 0 is valid.
+                info[16 + y, x, 0] = len(masks)
+                masks.append(np.zeros((64, 64, 4), np.uint8))
+            info[y, x, channel] = slot
+            info[16 + y, x, 1] = channel + 1
+            masks[-1][:, :, channel] = alpha(c["MCAL"][ofs:], flags)
     # The standalone map inspector uses a smaller native mip for distant terrain.
     size = 256 if name else 128
     tilemaps = np.stack(
@@ -1016,7 +1338,7 @@ def terrain(col, row, entry, name):
             for i in texids
         ]
     )
-    return dict(
+    result = dict(
         height=pack(heights),
         holes=pack(holes, "B"),
         areas=areas.ravel().tolist(),
@@ -1025,6 +1347,11 @@ def terrain(col, row, entry, name):
         maps=pack(tilemaps, "B"),
         water=water,
     )
+    if overlays:
+        result["overlays"] = [
+            [pack(info, "B"), pack(masks, "B")] for info, masks in overlays
+        ]
+    return result
 
 
 def tile(col, row, entry=None):
@@ -1062,7 +1389,12 @@ def prop_models(static=False):
     for fid in props:
         try:
             obj = model(fid, static_prop=static)
-            if obj["parts"] or obj.get("emitters") or obj.get("ribbons"):
+            if (
+                obj["parts"]
+                or obj.get("emitters")
+                or obj.get("ribbons")
+                or obj.get("lamps")
+            ):
                 models[fid] = obj
         except (
             KeyError,

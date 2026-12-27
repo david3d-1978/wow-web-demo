@@ -18,7 +18,18 @@ from engine.inspection.mount_catalog import (
 )
 from engine.inspection.mount_preview import resolve_actions, saddle
 
+MOUNT_SOUNDS = {
+    "gryphon": 551343,
+    "takeoff": 551348,
+    "flap1": 564176,
+    "flap2": 564177,
+    "whinny": 552091,
+    "hoof1": 552087,
+    "hoof2": 552071,
+}
+
 GAME_ACTIONS = {
+    "summon": (1496,),  # MountSummon, distinct from the idle special (94)
     "jumpStart": (37,),
     "jump": (38,),
     "jumpEnd": (39,),
@@ -33,7 +44,7 @@ ERRORS = (KeyError, ValueError, OSError, IndexError, struct.error, NotImplemente
 
 @lru_cache(maxsize=1)
 def mounts():
-    records = list(mount_records())
+    records = list(mount_records(include_unlinked=True))
     alternate = alternate_mount_names()
     wanted = {d for _, d, *_ in records}
     files = dict(models())
@@ -51,20 +62,25 @@ def mounts():
     result = {}
     seen = set()
     for key, display, name, kind, spell in records:
-        if (display, key) in seen or display not in looks or not valid_name(name):
+        if (display, key) in seen:
             continue
         seen.add((display, key))
-        fid, textures, extra, scale = looks[display]
+        # Preserve test and placeholder records as well as missing assets.
+        # The journal can still show their original name and spell icon.
+        fid, textures, extra, scale = looks.get(display, (0, (), 0, 1))
         ident = f"ride-{key}-{display}"
         try:
-            index.locate(fid)
-            locked = index.encrypted(fid)
+            if fid:
+                index.locate(fid)
+            locked = not fid or index.encrypted(fid)
         except KeyError:
             locked = True
         mode = mount_mode(fid)
         result[ident] = dict(
             id=ident,
-            label=name,
+            mount=key,
+            label=name or alternate.get(key) or f"Mount #{key}",
+            placeholder=not valid_name(name),
             alias=alternate.get(key),
             flying=kind in air,
             display=display,
@@ -77,6 +93,28 @@ def mounts():
             spell=spell,
         )
     return result
+
+
+@lru_cache(maxsize=1)
+def travel_mounts():
+    # The demo's quest horse uses a creature display outside MountXDisplay.
+    # Keep this extra entry out of the game's ownership catalog.
+    fid, skins = p.actor_skins()["swiftHorse"]
+    horse = dict(
+        id="swiftHorse",
+        label="千金马",
+        alias="Swift Horse",
+        display=85069,
+        file=fid,
+        textures=[skins[11], skins[12]],
+        flying=False,
+        mode="ride",
+        extra=0,
+        scale=1,
+        locked=False,
+        icon=852890,
+    )
+    return {"swiftHorse": horse, **mounts()}
 
 
 @lru_cache(maxsize=1)
@@ -102,7 +140,7 @@ icon_lock = Lock()
 def icon(row):
     try:
         with icon_lock:
-            fid = icons()[row["spell"]]
+            fid = row.get("icon") or icons()[row["spell"]]
         image = p.blp(fid).copy()
     except ERRORS:
         image = p.blp(132239 if row["flying"] else 132261).copy()
@@ -152,6 +190,23 @@ def actor(row):
         if not variant and sid in needed:
             selected[i] = 0
             needed.remove(sid)
+    # Some mounts (e.g. display 140847) alias MountSpecial
+    # to a non-primary idle variation. Keep it separate from ordinary Stand.
+    special_variant = None
+    if "special" not in actions:
+        for i in range(count):
+            offset = start + 64 * i
+            if p.u(data, offset) != 94 or not p.u(data, offset + 12) & 64:
+                continue
+            target = struct.unpack_from("<H", data, offset + 62)[0]
+            if target >= count:
+                break
+            ref = start + 64 * target
+            sid, variant, duration, _, flags = struct.unpack_from("<HHIfI", data, ref)
+            if variant and duration and flags & 32 and not flags & 64:
+                selected[target] = 0
+                special_variant = f"{sid}.{variant}"
+            break
     skins = {-1: 1}
     skins.update(
         {slot: tex for slot, tex in zip((11, 12, 13, 5), row["textures"]) if tex}
@@ -166,6 +221,9 @@ def actor(row):
         skeleton_override=skel,
         geosets=custom and custom["geosets"],
     )
+    if special_variant in obj["clips"]:
+        obj["clips"][94] = obj["clips"].pop(special_variant)
+        actions["special"] = 94
     seat = saddle(m, skel, obj["bones"])
     if (not seat and row["mode"] != "form") or not obj["parts"]:
         raise ValueError("Missing mount saddle or geometry")
@@ -176,3 +234,12 @@ def actor(row):
         actions=actions, seat=seat, scale=row["scale"], pose=mount_pose(fid)
     )
     return obj
+
+
+def packet(row):
+    with p.pack_lock:
+        try:
+            return p.model_packet(dict(actor=actor(row)))
+        finally:
+            p.blob.clear()
+            p.textures.clear()

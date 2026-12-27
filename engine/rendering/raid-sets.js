@@ -75,7 +75,13 @@ export function dressParts(
         const bone = avatar.bones[avatar.sockets?.[slot] ?? data.sockets?.[slot]];
         if (bone) bone.add(piece);
       }
-      parts.push({ slot, piece, motion: instanceMotion(model, piece, lease.maps, owned), rig });
+      const motion = instanceMotion(model, piece, lease.maps, owned);
+      if (slot === -1 && avatar.bodyAtlas) {
+        model.parts.forEach((part, i) => {
+          if (part[4].bodyAtlas) piece.material[i].map = avatar.bodyAtlas;
+        });
+      }
+      parts.push({ slot, piece, motion, rig, period: model.animPeriod });
       if (rig) rigs.push(rig);
       if (hasFX(model)) sparks.add(model, null, rig, piece);
     }
@@ -92,9 +98,12 @@ export function dressParts(
     function update(dt, camera, effects = true, poseReady = false) {
       elapsed += dt;
       if (!poseReady) avatar.mesh.updateMatrixWorld(true);
-      for (const rig of rigs) if (rig.mesh.visible) animateRig(rig, dt, camera);
-      for (const { piece, rig, motion } of parts)
-        if (piece.visible) motion?.(rig?.animation ?? 0, rig?.actions[rig.animation]?.time ?? elapsed, dt);
+      for (const rig of rigs) if (rig.mesh.visible) animateRig(rig, dt, camera, avatar);
+      for (const { piece, rig, motion, period } of parts) {
+        if (!piece.visible || !motion) continue;
+        const time = rig?.actions[rig.animation]?.time ?? (period ? elapsed % period : elapsed);
+        motion(rig?.animation ?? 0, time, dt);
+      }
       if (root.visible && !effects) sparks.reset();
       root.visible = effects;
       if (effects) sparks.update(dt, camera);

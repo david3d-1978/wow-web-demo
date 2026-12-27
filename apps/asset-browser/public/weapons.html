@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>武器与盾牌 · CASC 资源浏览器</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/sets.css" />
+    <link rel="stylesheet" href="/section.css" />
+    <link rel="stylesheet" href="/language.css" />
+    <link rel="stylesheet" href="/weapons.css" />
+    <script type="importmap">
+      { "imports": { "three": "/three/three.module.js" } }
+    </script>
+    <script type="module" src="/weapons.js"></script>
+  </head>
+  <body>
+    <header>
+      <a class="brand" href="/" aria-label="返回首页" title="返回首页"
+        ><svg
+          viewBox="0 0 24 24"
+          width="18"
+          height="18"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          aria-hidden="true"
+        >
+          <path d="m15 5-7 7 7 7" /></svg
+        ><b>CASC</b><span id="sectionName">藏品</span></a
+      >
+      <nav id="collectionTabs" aria-label="藏品">
+        <a id="mountMode" href="/collections">坐骑</a><a id="setsMode" href="/sets.html">套装</a
+        ><a id="weaponsMode" aria-current="page" href="/weapons">武器与盾牌</a>
+      </nav>
+      <span id="count"></span>
+    </header>
+    <main>
+      <aside>
+        <div class="filters">
+          <input
+            id="query"
+            type="search"
+            maxlength="120"
+            placeholder="名称、ID、类型或品质"
+            aria-label="名称、ID、类型或品质"
+          />
+          <select id="kind" aria-label="武器类型">
+            <option value="">全部类型</option>
+          </select>
+          <select id="quality" aria-label="物品品质">
+            <option value="">全部品质</option>
+          </select>
+        </div>
+        <nav id="weapons" aria-label="武器与盾牌"></nav>
+        <div id="pagination">
+          <button id="prev" aria-label="上一页" disabled>‹</button>
+          <small id="pages" aria-live="polite"></small>
+          <button id="next" aria-label="下一页" disabled>›</button>
+        </div>
+      </aside>
+      <section id="studio">
+        <canvas id="view"></canvas>
+        <div id="caption">
+          <div id="source"></div>
+          <h2 id="name"></h2>
+        </div>
+        <div id="progress" role="status">正在读取武器与盾牌…</div>
+        <div class="tools">
+          <button id="single" aria-pressed="true">单品</button>
+          <button id="fit" aria-pressed="false">试穿</button>
+          <button id="effects" aria-pressed="true">粒子</button>
+          <button id="spin" aria-pressed="false">自动旋转</button>
+          <button id="reset">重置视角</button>
+        </div>
+      </section>
+      <aside id="inspector">
+        <h3>试穿设置<button id="clearLook">清空</button></h3>
+        <div class="controls">
+          <button id="equipMain" disabled>装备主手</button>
+          <button id="equipOff" disabled>装备副手</button>
+        </div>
+        <div class="handSlots">
+          <label
+            ><span>主手</span>
+            <div><img hidden alt="" /><select id="mainHand" aria-label="主手武器"></select></div
+          ></label>
+          <label
+            ><span>副手</span>
+            <div><img hidden alt="" /><select id="offHand" aria-label="副手武器或盾牌"></select></div
+          ></label>
+        </div>
+
+        <div class="controls">
+          <select aria-label="种族" id="rideRace">
+            <option value="human">人类</option>
+            <option value="bloodElf">血精灵</option>
+            <option value="nightElf">暗夜精灵</option>
+            <option value="orc">兽人</option>
+            <option value="dwarf">矮人</option>
+            <option value="undead">亡灵</option></select
+          ><select id="rideSex" aria-label="性别">
+            <option value="Male">男性</option>
+            <option value="Female">女性</option>
+          </select>
+          <select id="rideClass" aria-label="套装职业"></select>
+          <select id="rideQuality" aria-label="套装版本"></select>
+          <select id="rideTier" aria-label="骑手套装"></select>
+          <select id="action" aria-label="动作" disabled>
+            <option>站立</option>
+          </select>
+          <label><input id="rideHelm" type="checkbox" checked /> 头盔</label>
+        </div>
+        <a id="tryRide" href="/collections"><span>试骑坐骑</span><span id="rideTarget"></span><b>→</b></a>
+        <a id="setMapRide">前往地图试骑</a>
+
+        <h3>关联资源</h3>
+        <div id="meta"></div>
+        <div id="files"></div>
+        <p id="note"></p>
+      </aside>
+    </main>
+  </body>
+</html>

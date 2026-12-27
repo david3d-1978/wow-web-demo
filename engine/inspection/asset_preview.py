@@ -1,14 +1,20 @@
 """Convert a single model for the browser. No export files or disk cache."""
 
-import json
+from array import array
+from collections import defaultdict
+from functools import lru_cache
+import math
 import re
 import struct
 
 from engine.formats import creature_effects
 from engine.inspection.asset_catalog import available, locate, uints
+from engine.inspection.weapons import component_default, journal as weapon_journal
 from engine.casc.archive import chunks, read
 from engine.inspection.creature_match import candidates, mesh_info, folders, SLOTS
-from engine.inspection.creature_skins import display_index
+from engine.inspection.creature_skins import display_index, rows
+from engine.inspection.localized import optional
+from engine.inspection.wmo_audio import soundtrack
 from engine.inspection.mount_catalog import mount_mode, mount_pose
 from engine.inspection.mount_customization import customization
 from engine.inspection.mount_preview import resolve_actions, saddle
@@ -39,7 +45,39 @@ def body_image(fid):
             p.textures.clear()
 
 
-def colors(db, fid, parts, override, mesh=None):
+def unnamed_weapon_skins(db, fid, parts):
+    """Resolve an unnamed raw weapon without depending on a local listfile."""
+    try:
+        models = weapon_journal(db).by_model
+        if fid in models:
+            return max(models[fid], key=len), "DB2"
+        # Paired fist meshes have different IDs and vertex seams. Proximity
+        # only limits the search. Require identical UV triangles on slot 2.
+        faces = mesh_info(parts, uv=True).get(2)
+        if faces and len(faces) >= 32:
+            for delta in range(1, 9):
+                for other in (fid + delta, fid - delta):
+                    if other not in models:
+                        continue
+                    skin = next((s[2] for s in models[other] if s.get(2)), None)
+                    if not skin:
+                        continue
+                    candidate = dict(chunks(read(other), False))
+                    if faces == mesh_info(candidate, uv=True).get(2):
+                        return {2: skin}, "同族 UV"
+    except (
+        ValueError,
+        KeyError,
+        IndexError,
+        OSError,
+        struct.error,
+        NotImplementedError,
+    ):
+        pass
+    return {}, ""
+
+
+def colors(db, fid, parts, override, mesh=None, component=None):
     types, _, glow = mesh or mesh_info(parts)
     selected = DEFAULTS.get(fid, {}).copy()
     if fid in CUSTOM:
@@ -54,12 +92,23 @@ def colors(db, fid, parts, override, mesh=None):
         else []
     )
     sources = {slot: "项目配置" for slot in selected}
+    if component:
+        for slot, file in component.skins.items():
+            if slot not in selected and available(file):
+                selected[slot] = file
+                sources[slot] = "DB2"
     if choices:
         preset = choices[0]
         selected.update(preset["textures"])
         sources.update({k: preset["source"] for k in preset["textures"]})
     name = db.name(fid)
     creature = name.startswith("creature/")
+    if not name and 2 in types and 2 not in selected and 2 not in override:
+        skins, source = unnamed_weapon_skins(db, fid, parts)
+        for slot, file in skins.items():
+            if slot in types and slot not in selected and available(file):
+                selected[slot] = file
+                sources[slot] = source
     if not choices and types.intersection(SLOTS):
         # Missing accessories must not discard a valid body texture.
         for slot, tex in zip(SLOTS, next(iter(display_index().get(fid, {})), ())):
@@ -69,6 +118,10 @@ def colors(db, fid, parts, override, mesh=None):
     missing = [k for k in sorted(types & {1, 2, 6, 11, 12, 13}) if not selected.get(k)]
     if name and missing and (not creature or len(types) == 1):
         stem = re.sub(r"_(?:hu|be|dw|ni|or|sc|gn|tr|ta|dr)[mf]$", "", name[:-3])
+        if name.startswith("item/objectcomponents/weapon/"):
+            # Paired fist models use ...left.m2 and ...right.m2 but share
+            # ...blue.blp, ...gold.blp etc. Prefer DB2 above when present.
+            stem = re.sub(r"_?(?:left|right)$", "", stem)
         files = []
         if creature:
             directory, _, base = stem.rpartition("/")
@@ -101,7 +154,7 @@ def colors(db, fid, parts, override, mesh=None):
     return skins, slots, choices
 
 
-def sequences(parts, requested, *, ride=None, rider=False):
+def sequences(parts, requested, *, ride=None, rider=False, walking=False):
     sk = dict(chunks(read(p.u(parts["SKID"])), False)) if parts.get("SKID") else None
     src = sk or parts
     m = src["SKS1"] if sk else parts["MD21"]
@@ -127,6 +180,12 @@ def sequences(parts, requested, *, ride=None, rider=False):
                 embedded.setdefault(sid, i)
     if requested:
         raise ValueError("此动画不在所选模型的 AFID 中")
+    if walking:
+        return {
+            embedded[k]: 0
+            for k in (0, 4, 5, 13, 15, 37, 38, 39, 91, 484, 806)
+            if k in embedded
+        }
     if rider:
         if 91 not in embedded:
             raise ValueError("当前角色没有可用的骑乘姿势")
@@ -158,11 +217,26 @@ def sequences(parts, requested, *, ride=None, rider=False):
 
 
 def model_data(
-    db, fid, parts, override, anim, *, rider=False, display=0, fitting=False
+    db,
+    fid,
+    parts,
+    override,
+    anim,
+    *,
+    rider=False,
+    walking=False,
+    display=0,
+    fitting=False,
 ):
     mesh = mesh_info(parts)
+    component, palette = None, None
+    if db.name(fid).startswith(
+        ("item/objectcomponents/weapon/", "item/objectcomponents/shield/")
+    ):
+        component, palette = component_default(db, fid)
+    variants = {52: component.override + 1} if component else None
     mesh[0].update(creature_effects.effect_slots(parts["MD21"]).intersection(SLOTS))
-    mounts = db.localized.mounts.get(fid) if not (anim or rider) else None
+    mounts = db.localized.mounts.get(fid) if not (anim or rider or walking) else None
     ride = {} if mounts else None
     if display:
         if not mounts or display not in mounts:
@@ -187,7 +261,7 @@ def model_data(
             if skins.get(k)
         ]
     else:
-        skins, slots, choices = colors(db, fid, parts, override, mesh)
+        skins, slots, choices = colors(db, fid, parts, override, mesh, component)
     if display and not custom:
         for item in slots:
             if (
@@ -195,7 +269,7 @@ def model_data(
                 and item["id"] == textures[SLOTS.index(item["slot"])]
             ):
                 item["source"] = "DB2"
-    chosen = sequences(parts, anim, ride=ride, rider=rider)
+    chosen = sequences(parts, anim, ride=ride, rider=rider, walking=walking)
     # Missing replacements are previewed in neutral grey, never as another file.
     for key in ("neutral", "opaque-neutral", "mask-neutral"):
         p.textures[key] = len(p.textures)
@@ -208,9 +282,10 @@ def model_data(
         skins,
         custom=fid in CUSTOM,
         preview=chosen,
+        variants=variants,
         geosets=custom and custom["geosets"],
     )
-    if rider or fitting:
+    if rider or fitting or walking or fid in CUSTOM:
         # Shared sockets and closed-finger rotations for independently loaded
         # weapons. Preserve all other tracks, including the mounted posture.
         m = parts["MD21"]
@@ -231,7 +306,7 @@ def model_data(
                 for i, channel, _, values, *_ in grip[1]
                 if i in hand and channel == 1
             ]
-        if rider:
+        if rider or walking:
             obj["clips"].pop(15, None)
     if fid in p.PLAYERS:
         style = 2 if fid in CUSTOM else p.AVATARS[BODIES[fid]][5]
@@ -264,7 +339,7 @@ def model_data(
     ]
     if visible:
         obj["parts"] = visible
-    p.bind_effects(obj, parts, skins, chosen)
+    p.bind_effects(obj, parts, skins, chosen, variants, palette)
     if not obj["parts"] and not obj["emitters"] and not obj["ribbons"]:
         raise ValueError("没有可绘制的网格或特效")
     for e in obj["emitters"] + obj["ribbons"]:
@@ -305,6 +380,138 @@ def model_data(
     )
 
 
+# Local WMO coordinates, independent of ADT placement. The mine's exterior
+# portals are deep inside the instance. The old keep has no portal records.
+ENTRANCES = {
+    108483: (271.8, -132.3, 31.3, 1, 1),
+    106681: (4, -3, -0.4, -1, 0),
+}
+
+
+def walk_hints(fid, parts, loaded, portals):
+    """Door sills and facing directions. The viewer verifies actual clearance."""
+    if fid in ENTRANCES:
+        return [ENTRANCES[fid]]
+    info = parts.get("MOGI", b"")
+    indoor = {
+        i: not (p.u(info, 32 * i) & 0x48) for i in loaded if 32 * i + 32 <= len(info)
+    }
+    if not any(indoor.values()):
+        return None
+    refs = {}
+    links = parts.get("MOPR", b"")
+    for offset in range(0, len(links) - 7, 8):
+        portal, group, side = struct.unpack_from("<HHh", links, offset)
+        if group in indoor and side in (-1, 1):
+            refs.setdefault(portal, []).append((group, side))
+    vertices = parts.get("MOPV", b"")
+    planes = parts.get("MOPT", b"")
+    doors = []
+    if all(indoor.values()):
+        # An entirely indoor instance may share its entrance hall with
+        # the outdoor cave. Prefer the actual instanceportal.m2 placement
+        # over arbitrary room-to-room links. Its pivot sits below the sill.
+        ids = parts.get("MODI", b"")
+        props = parts.get("MODD", b"")
+        for offset in range(0, len(props) - 39, 40):
+            ref = 4 * (p.u(props, offset) & 0xFFFFFF)
+            if ref + 4 > len(ids) or p.u(ids, ref) != 197007:
+                continue
+            x, y, z, qx, qy, qz, qw, scale = struct.unpack_from(
+                "<8f", props, offset + 4
+            )
+            dx, dy = 2 * (qy * qy + qz * qz) - 1, -2 * (qx * qy + qw * qz)
+            if all(map(math.isfinite, (x, y, z, dx, dy, scale))):
+                doors.append(
+                    ((-1, offset, 0), (x + dx, y + dy, z + scale * 0.8, dx, dy))
+                )
+    for i, sides in refs.items():
+        if len(sides) != 2 or (i + 1) * 20 > len(planes):
+            continue
+        start, n, nx, ny, nz, _ = struct.unpack_from("<HH4f", planes, 20 * i)
+        if n < 3 or (start + n) * 12 > len(vertices):
+            continue
+        points = struct.iter_unpack("<3f", vertices[start * 12 : (start + n) * 12])
+        xs, ys, zs = zip(*points)
+        if len(loaded) >= 24:
+            # Visibility includes windows and vertical shafts even when the
+            # player cannot walk through them.
+            portals.append(
+                [
+                    sides[0][0],
+                    sides[1][0],
+                    min(xs),
+                    min(ys),
+                    min(zs),
+                    max(xs),
+                    max(ys),
+                    max(zs),
+                ]
+            )
+        sides = [(indoor[g], side) for g, side in sides]
+        if abs(nz) > 0.4 or not any(room for room, _ in sides):
+            continue
+        z = min(zs)
+        width = math.hypot(max(xs) - min(xs), max(ys) - min(ys))
+        if (
+            max(zs) - z < 1.9
+            or width < 1.1
+            or not all(map(math.isfinite, (nx, ny, z, width)))
+        ):
+            continue
+        x, y = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
+        # Each MOPR points to the neighbour. Its side describes the
+        # originating room, so follow the outdoor reference into the room.
+        interior = all(room for room, _ in sides)
+        for room, side in sides:
+            if interior or not room:
+                doors.append(
+                    (
+                        (interior, z if not interior else i, -width),
+                        (x, y, z, nx * side, ny * side),
+                    )
+                )
+    return [door for _, door in sorted(doors)[:32]]
+
+
+def _minimap_rows():
+    # WMOMinimapTexture is related to the WMO root ID, not the file ID.
+    fields = {0: (3, 0), 1: (3, 0), 2: (3, 0), 3: (5, 0)}
+    yield from rows(1323241, 0x01230A50, fields, parent=True)
+
+
+@lru_cache(maxsize=1)
+def _minimap_index():
+    # Only keep compact numeric references. Never read BLPs during preview.
+    roots = defaultdict(lambda: array("I"))
+    for _, group, x, y, file, root in optional(_minimap_rows):
+        if root and file:
+            roots[root].extend((group, x & 255, y & 255, file))
+    return roots
+
+
+def minimap_tiles(parts, meshes):
+    tiles = _minimap_index().get(p.u(parts["MOHD"], 32))
+    bounds = parts.get("MOGI", b"")
+    if not tiles:
+        return
+    groups = {mesh["room"]: mesh for mesh in meshes}
+    for room, col, row, fid in struct.iter_unpack("<4I", tiles):
+        if room not in groups or (room + 1) * 32 > len(bounds) or not available(fid):
+            continue
+        # Each 256px tile covers 128 local units, anchored at the lower
+        # left of its group. Edge tiles can be smaller and alpha-padded.
+        x, y = struct.unpack_from("<2f", bounds, room * 32 + 4)
+        groups[room].setdefault("tiles", []).append([fid, x + col * 128, y + row * 128])
+
+
+def has_population(fid):
+    # Only needed for walkable shells that have no decor of their own.
+    from engine.inspection.world_population import population
+
+    return bool(population(fid)["jobs"])
+
+
 def building(fid, parts, group):
     if "MOHD" not in parts or "GFID" not in parts:
         raise ValueError("需从 WMO 根文件打开此分组")
@@ -317,18 +524,62 @@ def building(fid, parts, group):
         if g and (not group or g == group) and available(g)
     ]
     # Never expand a whole city in one request. Individual groups stay navigable.
-    limit = 96
-    result = p.wmo(parts, [], selected=set(selected[:limit]))
+    limit = 104  # Include all Ironforge groups, still cap larger cities.
+    loaded = set(selected[:limit])
+    portals = []
+    walk = None if group else walk_hints(fid, parts, loaded, portals)
+    # Duskwood and Goldshire ADTs select both Set_C and NameSet 2.
+    # Doodad sets and audio name sets are otherwise independent.
+    count = len(parts.get("MODS", b"")) // 32
+    nameset = 2 if fid in (106747, 106851) else 0
+    layout = 2 if nameset and count > 2 else int(count > 1)
+    placements = []
+    result = p.wmo(
+        parts,
+        [[0, 0, 0, 0, 0, 0, 1, layout]],
+        selected=loaded,
+        collision=walk is not None,
+        doodads=placements,
+    )
+
     meshes = [g for g in result["groups"] if g["parts"]]
     if not meshes:
         raise ValueError("分组没有可见批次，请切换到根文件或其他分组")
+    if walk:
+        minimap_tiles(parts, meshes)
     return dict(
         groups=meshes,
+        walk=walk,
+        sound=soundtrack(p.u(parts["MOHD"], 32), nameset) if walk else None,
+        hasPopulation=walk is not None
+        and not placements
+        and not result["lights"]
+        and has_population(fid),
+        decor=dict(
+            placements=placements,
+            lights=result["lights"],
+            layout=layout,
+            portals=portals,
+            rooms=[g["room"] for g in meshes],
+        )
+        if placements or (not group and result["lights"])
+        else None,
         partial=len(selected) > limit or (not group and len(selected) < len(groups)),
     )
 
 
-def preview(db, fid, group=0, anim=0, override=(), *, rider=False, display=0, raid=0):
+def preview(
+    db,
+    fid,
+    group=0,
+    anim=0,
+    override=(),
+    *,
+    rider=False,
+    walking=False,
+    display=0,
+    raid=0,
+):
     if raid and (
         fid not in CUSTOM
         or group
@@ -338,6 +589,8 @@ def preview(db, fid, group=0, anim=0, override=(), *, rider=False, display=0, ra
         or raid not in raid_sets.sets()
     ):
         raise ValueError("无效的套装预览")
+    if walking and (fid not in CUSTOM or group or anim or override or display or rider):
+        raise ValueError("漫游角色参数无效")
     if rider and (fid not in CUSTOM or group or anim or override or display):
         raise ValueError("骑手参数无效")
     locate(fid)
@@ -352,6 +605,7 @@ def preview(db, fid, group=0, anim=0, override=(), *, rider=False, display=0, ra
                     dict(override),
                     anim,
                     rider=rider,
+                    walking=walking,
                     display=display,
                     fitting=bool(raid),
                 )
@@ -367,14 +621,20 @@ def preview(db, fid, group=0, anim=0, override=(), *, rider=False, display=0, ra
             p.textures.clear()
 
 
-def _packet(result):
-    result["textures"] = [
-        key if slot == i else "neutral"
-        for i, (key, slot) in enumerate(p.textures.items())
-    ]
-    header = json.dumps(result, separators=(",", ":"), allow_nan=False).encode()
-    header += b" " * (-len(header) % 4)
-    return struct.pack("<I", len(header)) + header + p.blob
+_packet = p.model_packet
+
+
+def doodad_packet(ids):
+    """Pack one bounded batch of M2 models, independent of instance positions."""
+    with p.pack_lock:
+        try:
+            for fid in ids:
+                p.props[fid] = []
+            return _packet(dict(props=p.prop_models()))
+        finally:
+            p.props.clear()
+            p.blob.clear()
+            p.textures.clear()
 
 
 def _armory():
@@ -420,13 +680,31 @@ def _armory():
 ARMORY = dict(_armory())
 
 
-def weapon(key):
-    spec = ARMORY[key]
+def weapon(key, display=None, book=None):
+    options = {}
+    fallback = []
+    if display:
+        fid = display.file
+        source = dict(chunks(read(fid), False))
+        m = source["MD21"]
+        slots = {p.u(m, p.u(m, 84) + 16 * i) for i in range(p.u(m, 80))}
+        skins = book.resolve_skins(display, slots)
+        fallback = sorted(skins.keys() - display.skins.keys())
+        options = dict(
+            model_parts=source,
+            particle_colors=book.palettes.get(display.color),
+            variants={52: display.override + 1},
+        )
+    else:
+        spec = ARMORY[key]
+        fid, skins = spec["file"], {2: spec["texture"]}
     with p.pack_lock:
         try:
-            model = p.model(spec["file"], {2: spec["texture"]}, equipment=True)
-            model["file"] = spec["file"]
-            return _packet(dict(weapon=model))
+            model = p.model(fid, skins, equipment=True, **options)
+            if not model["parts"] and not model["emitters"] and not model["ribbons"]:
+                raise ValueError("当前外观缺少可用模型")
+            model["file"] = fid
+            return _packet(dict(weapon=model, skins=skins, fallback=fallback))
         finally:
             p.blob.clear()
             p.textures.clear()

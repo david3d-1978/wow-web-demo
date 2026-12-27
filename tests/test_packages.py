@@ -137,6 +137,14 @@ def exercise(name, folder, env):
             assert get("three/three.module.js")
             for module in json.loads((folder / "engine/modules.json").read_text()):
                 assert get(module) == (folder / module).read_bytes()
+            profile = json.loads(
+                get(
+                    "data/light--9460-60-55.json"
+                    if game
+                    else "api/atmosphere?id=775971&x=-9460&y=60&z=55"
+                )
+            )
+            assert profile["main"]["clear"]
             if game:
                 assert "actors" in json.loads(get("data/world.json"))
                 assert get("game.js")

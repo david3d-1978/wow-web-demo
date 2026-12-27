@@ -6,17 +6,19 @@ The worker has no public port or path-based file serving.
 import json
 import os
 import re
+import sqlite3
 import struct
 import sys
 import traceback
 from engine.casc.cache import ByteLRU
+from engine.inspection import atmosphere, world_population, scene_audio
 from concurrent.futures import ThreadPoolExecutor
 from threading import Lock
 
 from engine.formats.atlas import atlas_image, assemble
 from engine.casc.archive import index, read
 from apps.game.content import AMBIENCE, MUSIC, bundle
-from apps.game import rides
+from engine.inspection import mount_sources, rides, mount_audio, wmo_audio
 from engine.assets import raid_sets
 from engine.assets.prepare import LOOKS, skin_image
 from engine.assets.prepare import (
@@ -45,6 +47,7 @@ class Assets:
         self.cache = ByteLRU(limit)
         self.tiles = {f"tile-{tile_version}-{x}-{y}": (x, y) for x, y in catalog()}
         self.materials = set()
+        self.media = {f"sfx-{i}.ogg" for i in scene_audio.LOCAL_SOUNDS}
         self.lock = Lock()
 
     def pack(self, coords):
@@ -55,7 +58,91 @@ class Assets:
             self.materials.update(keys)
         return files
 
+    def resident(self, name, kind, combat):
+        try:
+            keys = set()
+            packet = world_population.actor_packet(
+                kind, combat=combat, texture_keys=keys
+            )
+        except (
+            sqlite3.Error,
+            KeyError,
+            ValueError,
+            OSError,
+            IndexError,
+            NotImplementedError,
+            struct.error,
+        ):
+            # An unsupported display should not break a tile or a scripted NPC.
+            return {name: b""}
+        with self.lock:
+            self.materials.update(keys)
+        return {name: packet}
+
     def fetch(self, name):
+        if match := re.fullmatch(r"voices-([dmv_0-9]{2,88})[.]json", name):
+            group = scene_audio.profiles(match[1])
+            with self.lock:
+                self.media.update(
+                    f"sfx-{i}.ogg"
+                    for profile in group.values()
+                    for samples in profile.values()
+                    for i in samples
+                )
+            return json.dumps(group, separators=(",", ":")).encode()
+        if match := re.fullmatch(r"sites-(\d{1,2})-(\d{1,2})[.]json", name):
+            points = scene_audio.sites(775971, int(match[1]), int(match[2]))
+            with self.lock:
+                self.media.update(f"sfx-{point[0]}.ogg" for point in points)
+            return json.dumps(points, separators=(",", ":")).encode()
+        if match := re.fullmatch(r"ride-sound-(\d{1,9})-(\d{1,9})[.]json", name):
+            profile = mount_audio.profile(int(match[1]), int(match[2]))
+            with self.lock:
+                self.media.update(
+                    f"sfx-{fid}.ogg"
+                    for ids in profile.get("cues", {}).values()
+                    for fid in ids
+                )
+                self.media.update(
+                    f"sfx-{fid}.ogg" for fid in profile.get("fallback", {}).values()
+                )
+            return json.dumps(profile, separators=(",", ":")).encode()
+        if match := re.fullmatch(
+            r"zone-music-(\d{1,9})-(\d{1,9})-(\d{1,9})-([01])[.]json", name
+        ):
+            profile = wmo_audio.playlist(*map(int, match.groups()))
+            with self.lock:
+                self.media.update(
+                    f"music-{fid}.mp3" for fid in profile["day"] + profile["night"]
+                )
+                self.media.update(
+                    f"amb-{fid}.ogg"
+                    for fid in (profile["ambience"], profile["nightAmbience"])
+                    if fid
+                )
+            return json.dumps(profile, separators=(",", ":")).encode()
+        if name in self.media:
+            fid = int(name.split("-")[1].split(".")[0])
+            return self.cache.get(name, lambda: {name: read(fid)})[name]
+        if match := re.fullmatch(r"population-(-?\d{1,2})-(-?\d{1,2})[.]json", name):
+            i, j = map(int, match.groups())
+            return self.cache.get(
+                name,
+                lambda: {
+                    name: json.dumps(
+                        world_population.outdoor_cell(i, j),
+                        separators=(",", ":"),
+                        ensure_ascii=False,
+                    ).encode()
+                },
+            )[name]
+        if match := re.fullmatch(
+            r"(?:resident|creature)-(\d{1,9})-(\d{1,9})-(\d{1,4})[.]bin", name
+        ):
+            kind = "db." + ".".join(match.groups())
+            return self.cache.get(
+                name, lambda: self.resident(name, kind, name.startswith("creature-"))
+            )[name]
         if name == "stats.json":
             return json.dumps(
                 dict(
@@ -67,6 +154,18 @@ class Assets:
                 )
             ).encode()
         stem, _, ext = name.rpartition(".")
+        if match := re.fullmatch(
+            r"light-(-?\d{1,6})-(-?\d{1,6})-(-?\d{1,6})\.json", name
+        ):
+            return json.dumps(
+                atmosphere.sample(775971, tuple(map(int, match.groups()))),
+                separators=(",", ":"),
+            ).encode()
+        if match := re.fullmatch(r"(grade|skybox)-(\d{1,9})\.bin", name):
+            kind, fid = match.groups()
+            return self.cache.get(
+                name, lambda: {name: atmosphere.asset(kind, int(fid))}
+            )[name]
         if ext == "webp" and re.fullmatch(r"raidicon-\d+", stem):
             icon = int(stem.split("-")[1])
             if icon not in raid_sets.icons():
@@ -90,13 +189,34 @@ class Assets:
             if int(key) not in raid_sets.sets() or body not in LOOKS:
                 raise FileNotFoundError(name)
             files = self.cache.get(stem, lambda: self.pack(stem))
+        elif name == "mount-items.json":
+            return self.cache.get(
+                name,
+                lambda: {
+                    name: json.dumps(
+                        mount_sources.price_items(), ensure_ascii=False
+                    ).encode()
+                },
+            )[name]
         elif name == "mounts.json":
 
             def journal():
-                fields = ("id", "label", "alias", "flying", "display", "locked", "mode")
-                entries = [
-                    {k: row[k] for k in fields} for row in rides.mounts().values()
-                ]
+                fields = (
+                    "id",
+                    "label",
+                    "alias",
+                    "flying",
+                    "display",
+                    "locked",
+                    "mode",
+                    "placeholder",
+                )
+                sources = mount_sources.sources()
+                entries = []
+                for row in rides.mounts().values():
+                    entry = {k: row[k] for k in fields}
+                    entry["acquisition"] = sources.get(row["mount"])
+                    entries.append(entry)
                 return {
                     name: json.dumps(
                         entries, ensure_ascii=False, separators=(",", ":")

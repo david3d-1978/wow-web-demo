@@ -256,7 +256,8 @@ export function makeCombat({ human, animals, world, cam, spawn, notice, activate
   function kill(a) {
     clearEffects(a);
     a.stunned = a.slow = 0;
-    a.dead = a === human ? 6 : a.dungeon ? Infinity : a.forest ? (a.boss ? 90 : 24) : 9;
+    a.dead =
+      a === human ? 6 : a.dungeon ? Infinity : (a.respawnSeconds ?? (a.forest ? (a.boss ? 90 : 24) : 9));
     a.hostile = false;
     a.returning = false;
     a.swing = null;
@@ -276,13 +277,19 @@ export function makeCombat({ human, animals, world, cam, spawn, notice, activate
         }
     } else {
       if (enemy === a) stop();
-      if (a.west) audio.play((a.tunnel ? 'defias' : a.kind) + 'Death');
-      if (a.dungeon) audio.play(a.voice + 'Death');
-      if (a.mineSite) audio.play('koboldDeath');
+      const death = a.dungeon
+        ? a.voice + 'Death'
+        : a.mineSite
+          ? 'koboldDeath'
+          : a.west
+            ? (a.tunnel ? 'defias' : a.kind) + 'Death'
+            : a.boss
+              ? 'gnollDeath'
+              : null;
+      world.spatial?.cue(a, 'death', death);
       drop(a);
       if (a.kind === 'edwin') notice('范克里夫已倒下！右键拾取战利品');
       else if (a.kind === 'hogger') {
-        audio.play('gnollDeath');
         notice('霍格已被击败');
       } else notice(a.name + ' 已被击败，右键拾取战利品');
     }
@@ -318,9 +325,19 @@ export function makeCombat({ human, animals, world, cam, spawn, notice, activate
   function addThreat(mob, amount) {
     mob.threat += amount * (human.spellThreat ?? 1);
     if (mob.hostile) return;
-    if (mob.west) audio.play((mob.tunnel ? 'defias' : mob.kind) + 'Aggro');
+    if (!mob.dungeon)
+      world.spatial?.cue(
+        mob,
+        'aggro',
+        mob.mineSite
+          ? 'koboldAggro'
+          : mob.west
+            ? (mob.tunnel ? 'defias' : mob.kind) + 'Aggro'
+            : mob.boss
+              ? 'gnollAggro'
+              : null,
+      );
     if (mob.mineSite) {
-      audio.play('koboldAggro');
       mob.strikes = 0;
       mob.trail.length = 0;
       mob.pursuit = [];
@@ -328,7 +345,6 @@ export function makeCombat({ human, animals, world, cam, spawn, notice, activate
       audio.play(
         mob.kind === 'ogre' ? 'ogreCall' : mob.kind === 'edwin' ? 'edwinAggro' : mob.voice + 'Aggro',
       );
-    else if (mob.boss) audio.play('gnollAggro');
     if (mob.kind === 'smite') audio.play('alarm2');
     if (mob.ranged) mob.strikes = 1;
     mob.hostile = true;
@@ -352,6 +368,7 @@ export function makeCombat({ human, animals, world, cam, spawn, notice, activate
     }
     const floor = b.changeWeapons && b.phase < 2 ? Math.ceil(b.maxHp * [0.66, 0.33][b.phase]) : 0;
     b.hp = Math.max(floor, b.hp - dmg);
+    if (b !== human && b.hp > 0 && dmg > 0) world.spatial?.cue(b, 'hurt', b.mineSite ? 'koboldWound' : null);
     return dmg;
   }
   function stun(seconds) {
@@ -427,8 +444,7 @@ export function makeCombat({ human, animals, world, cam, spawn, notice, activate
       gain(5);
       return;
     }
-    const defended =
-      b === human && guard > 0 && Math.cos(bearing(human, pos(a)) - human.mesh.rotation.z) > 0;
+    const defended = b === human && guard > 0 && Math.cos(bearing(human, pos(a)) - human.mesh.rotation.z) > 0;
     // A sustained duel gives a predictable opening even without a shield.
     if (a === human && !ranged && skill === 'auto') {
       b.swingsTaken = (b.swingsTaken ?? 0) + 1;
@@ -449,10 +465,20 @@ export function makeCombat({ human, animals, world, cam, spawn, notice, activate
           : skill === 'auto'
             ? a.power
             : (a.power * bar.known.get(skill).damage) / 17;
-    if (a.west) audio.play((a.tunnel ? 'defias' : a.kind) + 'Swing', 0.65);
-    if (a.mineSite) audio.play('koboldSwing', 0.73);
-    else if (a.dungeon) audio.play(a.voice + 'Swing', 0.72);
-    else if (a.boss) audio.play('gnollSwing');
+    if (a !== human)
+      world.spatial?.cue(
+        a,
+        'attack',
+        a.mineSite
+          ? 'koboldSwing'
+          : a.dungeon
+            ? a.voice + 'Swing'
+            : a.west
+              ? (a.tunnel ? 'defias' : a.kind) + 'Swing'
+              : a.boss
+                ? 'gnollSwing'
+                : null,
+      );
     const armor = b === human ? 250 / (250 + b.armor) : (910 + b.baseArmor) / (910 + b.armor);
     const hit = Math.max(
       1,
@@ -476,11 +502,13 @@ export function makeCombat({ human, animals, world, cam, spawn, notice, activate
         gain(skill === 'auto' ? bar.known.get('attack').rage : 3);
         audio.play(
           skill === 'offhand' ? world.equipment.items[human.gear.off].weapon : (human.weapon ?? 'punch'),
+          1,
+          world.spatial?.reflectionSend,
         );
       }
       if (bar.known.get(skill)?.weapon || skill === 'shieldSlam') {
         world.spell(skill, b, skill === 'strike' ? 0.6 : 0.95, b.h * 0.58);
-        audio.play(skill);
+        audio.play(skill, 1, world.spatial?.reflectionSend);
         if (skill === 'rend')
           b.bleed = { timer: 2, ticks: 3, damage: Math.max(1, Math.round(power * armor)) };
       }
@@ -525,7 +553,6 @@ export function makeCombat({ human, animals, world, cam, spawn, notice, activate
       !(b === human && (cast || charge || guard || rangedCombat?.casting))
     ) {
       playOnce(b, 9);
-      if (b.mineSite) audio.play('koboldWound', 0.47);
       b.lock = 0.29;
     }
     if (a === human) {
@@ -740,8 +767,7 @@ export function makeCombat({ human, animals, world, cam, spawn, notice, activate
         }
       } else if (a.rising > 0) {
         a.rising = Math.max(0, a.rising - dt);
-        if (!a.rising && a === human)
-          notice(world.stream.instance ? '已在副本检查点复活' : '已在闪金镇复活');
+        if (!a.rising && a === human) notice(world.stream.instance ? '已在副本检查点复活' : '已在闪金镇复活');
       } else if (a.swing && (a.swing.delay -= dt) <= 0) {
         const { target, heavy, thrash, skill, extra, scale } = a.swing;
         a.swing = null;
@@ -890,11 +916,7 @@ export function makeCombat({ human, animals, world, cam, spawn, notice, activate
     }
     a.lock = 0;
     if (!swap.wait) {
-      if (
-        pos(a).distanceTo(pos(chest)) > 1.55 &&
-        (swap.run += dt) < 4 &&
-        moveTowards(a, pos(chest), dt, 8)
-      ) {
+      if (pos(a).distanceTo(pos(chest)) > 1.55 && (swap.run += dt) < 4 && moveTowards(a, pos(chest), dt, 8)) {
         animate(a, dt, 5);
         return true;
       }
@@ -1027,10 +1049,7 @@ export function makeCombat({ human, animals, world, cam, spawn, notice, activate
       score = Infinity;
     for (const a of animals) {
       if (!a.boss || !a.hp || !!a.dungeon !== !!world.stream.instance) continue;
-      if (
-        a.mineSite &&
-        (!world.inCave || (!a.hostile && (distance(human, a) > 14 || !lineClear(a, human))))
-      )
+      if (a.mineSite && (!world.inCave || (!a.hostile && (distance(human, a) > 14 || !lineClear(a, human)))))
         continue;
       const rank = distance(human, a) - (a.hostile ? 100 : 0) - (a === selected ? 50 : 0);
       if (rank < score) {
@@ -1068,14 +1087,11 @@ export function makeCombat({ human, animals, world, cam, spawn, notice, activate
       warn.hidden = !boss.swing?.heavy && !boss.swap;
       if (boss.swap) warn.textContent = '重拳践踏 · 正在换武器';
       else if (!warn.hidden)
-        warn.textContent =
-          (boss.skill ?? '重击') + '  ' + boss.swing.delay.toFixed(1) + ' 秒　·　举盾或后退';
+        warn.textContent = (boss.skill ?? '重击') + '  ' + boss.swing.delay.toFixed(1) + ' 秒　·　举盾或后退';
     }
     $('down').hidden = available(human);
     $('respawn').textContent = human.dead
-      ? '将在 ' +
-        Math.ceil(human.dead) +
-        (world.stream.instance ? ' 秒后回到副本检查点' : ' 秒后回到闪金镇')
+      ? '将在 ' + Math.ceil(human.dead) + (world.stream.instance ? ' 秒后回到副本检查点' : ' 秒后回到闪金镇')
       : '正在复活';
     $('deathTitle').textContent = human.dead ? '你已阵亡' : '重返战场';
     $('unit').classList.toggle('danger', human.hp < 30);
@@ -1109,9 +1125,7 @@ export function makeCombat({ human, animals, world, cam, spawn, notice, activate
                       : '中立';
       $('targetEffects').textContent = [
         a.sunderStacks ? '破甲 ×' + a.sunderStacks + ' ' + Math.ceil(a.sunderTime) + 's' : '',
-        a.threat && (bar.known.has(sunder.id) || human.role === 'mage')
-          ? '威胁 ' + +a.threat.toFixed(2)
-          : '',
+        a.threat && (bar.known.has(sunder.id) || human.role === 'mage') ? '威胁 ' + +a.threat.toFixed(2) : '',
         a.root ? '定身 ' + Math.ceil(a.root) + 's' : '',
         ...(a.dots
           ? [...a.dots.values()].map((d) => d.name + ' ' + Math.ceil((d.ticks - 1) * 2 + d.timer) + 's')

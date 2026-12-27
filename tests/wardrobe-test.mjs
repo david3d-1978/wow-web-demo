@@ -59,7 +59,7 @@ try {
     });
   const settle = () =>
     page.waitForFunction(
-      () => window.demo && demo.world.stream.active.size === 4 && !demo.world.stream.loading,
+      () => window.demo && demo.world.stream.active.size === 4 && !demo.world.stream.loading && demo.population.settled,
       null,
       { timeout: 65000 },
     );
@@ -79,6 +79,7 @@ try {
     await settle();
     const snapshot = await changed();
     const memory = () => page.evaluate(() => demo.world.stream.textureBytes);
+    // NPC streaming acquires textures after the ADT is ready. Compare only settled scenes.
     const initial = await memory();
     await key('j');
     await wait(() => !document.querySelector('#mountJournal').hidden);
@@ -152,12 +153,45 @@ try {
       await page.evaluate(() => demo.mounts.sets.outfit.parts.map((p) => p.slot).sort((a, b) => a - b)),
       [-1, 5, 6, 11, 53],
     );
+    if (role === 'mage') {
+      await page.selectOption('#raidClass', '7');
+      await click('[data-tier="21"]');
+      await ready();
+      assert.equal(await page.inputValue('#raidVariant'), '1490');
+      assert.deepEqual(
+        await page.evaluate(() => demo.mounts.sets.outfit.sparks.sources.map(s => s.e.layers?.length)),
+        [2, 2],
+      );
+      await click('[data-tier="32"]');
+      await ready();
+      assert.equal(await page.inputValue('#raidVariant'), '3738');
+      const shoulders = () => page.evaluate(() => demo.mounts.sets.outfit.sparks.sources
+        .filter(s => s.e.twinkle?.[0] === 15).length);
+      assert.equal(await shoulders(), 2);
+      await page.selectOption('#raidVariant', '3739');
+      await ready();
+      assert.equal(await shoulders(), 0);
+      await page.selectOption('#raidClass', '9');
+      await click('[data-tier="35"]');
+      await ready();
+      assert(await page.evaluate(() => {
+        const { data, parts } = demo.mounts.sets.outfit;
+        const index = data.parts.findIndex(([slot]) => slot === -1);
+        const batch = data.parts[index][1].parts.findIndex(p => p[4].bodyAtlas);
+        return parts[index].piece.material[batch]?.map?.isCanvasTexture;
+      }));
+      await click('[data-tier="20"]');
+      await ready();
+      assert.match(await page.getAttribute('[data-item="147153"]', 'title'), /同款配色/);
+    }
     await click('#raidToggle');
     await ready();
     await click('#mountTab');
     await wait(() => !demo.mounts.sets.active && !!document.querySelector('.paddock canvas'));
     await key('Escape');
     assert.deepEqual(await changed(), snapshot);
+    await settle();
+    console.log('Outfit texture release', role, initial, await memory());
     await page.waitForFunction((n) => demo.world.stream.textureBytes === n, initial, { timeout: 15000 });
     await page.evaluate(async () => {
       const { equipment, world, human } = demo;

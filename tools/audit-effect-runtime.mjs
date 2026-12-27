@@ -6,11 +6,79 @@ import * as T from 'three';
 registerHooks({
   resolve(name, ctx, next) {
     if (name === '/three/three.module.js') return next('three', ctx);
+    if (name.startsWith('/engine/')) return next(new URL('..' + name, import.meta.url).href, ctx);
     return next(name, ctx);
   },
 });
 const { assetPack } = await import('../engine/rendering/renderer.js');
 const { modelEffects, meshEffects } = await import('../engine/animation/model-effects.js');
+
+const { dressParts } = await import('../engine/rendering/raid-sets.js');
+
+function checkWeapon(pack, data, maps, root, group) {
+  // Use the live fitting path with a moving hand socket, not a fixed billboard.
+  const camera = new T.PerspectiveCamera();
+  camera.position.set(3, 1, 1);
+  const hand = new T.Group();
+  const lease = { maps, release: () => maps.forEach((t) => t.dispose()) };
+  const layer = dressParts(
+    group,
+    { parts: [[1, data.weapon]] },
+    pack,
+    lease,
+    { mesh: hand, bones: [hand], sockets: { 1: 0 } },
+    new AbortController().signal,
+    false,
+    root,
+  );
+  let quads = 0,
+    edges = 0;
+  try {
+    const { piece, rig } = layer.parts[0];
+    // Always exercise every packaged action. Trigger-only FX (shots, thrown
+    // weapons) can be disabled throughout the idle sequence.
+    const ids = rig ? Object.keys(rig.actions) : [];
+    for (const id of ids.length ? ids : [null]) {
+      if (id !== null) rig.play(id);
+      for (let frame = 0; frame < 1200; frame++) {
+        if (frame >= 6 && (!data.weapon.emitters.length || quads) && (!data.weapon.ribbons.length || edges))
+          break;
+        hand.rotation.set(frame * 0.2, frame * 0.35, -0.1 * frame);
+        hand.position.x = frame * 0.05;
+        layer.update(0.1, camera);
+        if (rig && !rig.bones.every((b) => b.matrixWorld.elements.every(Number.isFinite)))
+          throw Error('bone transform');
+        for (const mat of piece.material) {
+          if (
+            !Number.isFinite(mat.opacity) ||
+            mat.userData.uvMatrices?.some((m) => m && !m.elements.every(Number.isFinite))
+          )
+            throw Error('material animation');
+        }
+        for (const source of layer.sparks.sources) {
+          if (!source.matrix.elements.every(Number.isFinite)) throw Error('emitter transform');
+        }
+        for (const { geometry: g } of group.children) {
+          if (g.isInstancedBufferGeometry) {
+            if (g.instanceCount > g.attributes.center.count) throw Error('particle capacity');
+            quads += g.instanceCount;
+          } else {
+            if (g.drawRange.count > g.index.count) throw Error('ribbon capacity');
+            edges += g.drawRange.count;
+          }
+          for (const a of Object.values(g.attributes)) {
+            const n = (a.isInstancedBufferAttribute ? g.instanceCount : a.count) * a.itemSize;
+            for (let j = 0; j < n; j++) if (!Number.isFinite(a.array[j])) throw Error('effect buffer');
+          }
+        }
+      }
+    }
+  } finally {
+    layer.dispose();
+  }
+  if (hand.children.length || group.children.length || root.children.length) throw Error('attachment leak');
+  return { quads, edges };
+}
 
 function check(raw) {
   const len = raw.readUInt32LE();
@@ -20,6 +88,10 @@ function check(raw) {
     group = new T.Group();
   const maps = data.textures.map(() => new T.Texture());
   const pack = assetPack(root, data, raw.buffer.slice(len + 4), maps);
+  if (process.argv.includes('--weapons')) {
+    data.weapon ??= actor;
+    return checkWeapon(pack, data, maps, root, group);
+  }
   const ids = Object.keys(actor.clips);
   const rig = ids.length && actor.bones.length ? pack.createRig(actor, 'preview') : null;
   const mesh = rig?.mesh ?? new T.Mesh(...pack.geometry(actor));
@@ -88,7 +160,7 @@ function check(raw) {
 
 function read(n) {
   const buf = Buffer.alloc(n);
-  for (let i = 0; i < n;) {
+  for (let i = 0; i < n; ) {
     const step = readSync(0, buf, i, n - i);
     if (!step) throw Error('unexpected end of model');
     i += step;

@@ -309,12 +309,20 @@
           <aside>
             <div class="stableFilter">
               <button aria-pressed="true" id="allMounts">全部</button
-              ><button aria-pressed="false" id="ownedMounts">已收集</button>
+              ><button aria-pressed="false" id="ownedMounts">已获得</button>
+              <button aria-pressed="false" id="missingMounts">未获得</button>
+              <button aria-pressed="false" id="favoriteMounts">标星</button>
             </div>
             <div class="mountQuery">
-              <input id="mountSearch" type="search" autocomplete="off" placeholder="搜索坐骑" aria-label="搜索坐骑" />
+              <input id="mountSearch" type="search" autocomplete="off" placeholder="搜索坐骑、商人、任务或首领" aria-label="搜索坐骑及来源" />
+            </div>
+            <div class="mountQuery">
+              <select id="mountSourceFilter" aria-label="获取方式">
+                <option value="">全部来源</option>
+                <option value="local">演示任务</option>
+              </select>
               <select id="mountType" aria-label="坐骑类型">
-                <option value="">类型</option>
+                <option value="">全部类型</option>
                 <option value="ground">地面</option>
                 <option value="flying">飞行</option>
               </select>
@@ -325,19 +333,22 @@
               <span id="mountPage"></span>
               <button id="mountNext" aria-label="下一页">▶</button>
             </div>
-            <small>拖动已收集的坐骑到动作栏，按对应快捷键上马或下马。</small>
+            <small>未获得也可预览。将已获得的坐骑拖到动作栏，按快捷键上马或下马。</small>
           </aside>
           <article>
             <div class="paddock">
               <canvas id="horseView"></canvas><strong id="horseName"></strong><small>拖动旋转　·　滚轮缩放</small>
             </div>
             <div id="rideMotion" class="stableFilter">
-              <button data-ride="stand">站立</button><button data-ride="run">奔跑</button>
+              <button data-ride="summon" hidden>上马</button><button data-ride="stand">站立</button><button data-ride="run">奔跑</button>
               <button data-ride="takeoff">起飞</button><button data-ride="fly">飞行</button>
               <button data-ride="hover">悬停</button><button data-ride="land">降落</button>
             </div>
-            <div class="mountInfo"><strong id="horseSpeed"></strong><span id="horseSource"></span></div>
-            <footer><span id="horseState"></span><button id="collectMount" hidden></button><button id="summonHorse"></button></footer>
+            <div class="mountInfo">
+              <div><strong id="horseSpeed"></strong><small id="horseDisplay"></small></div>
+              <div id="horseSource" aria-label="获取方式" tabindex="0"></div>
+            </div>
+            <footer><span id="horseState"></span><button id="collectMount" aria-pressed="false"></button><button id="summonHorse"></button></footer>
           </article>
         </div>
         <div id="wardrobe">
@@ -453,14 +464,25 @@
           <input id="musicVolume" type="range" min="0" max="100" aria-label="背景音乐音量" />
         </div>
         <label id="weatherControls">
-          <span>本地时间　<b id="localClock"></b></span>
+          <span><b id="localClock"></b></span>
           <select id="weatherMode" aria-label="天气">
             <option value="auto">自动天气</option>
             <option value="clear">晴朗</option>
             <option value="rain">降雨</option>
             <option value="storm">雷雨</option>
+            <option value="snow">降雪</option>
+            <option value="fog">浓雾</option>
           </select>
         </label>
+        <label id="sunClock">
+          <input type="checkbox" id="useLocalSun" checked /> 跟随本地时间
+          <input type="range" id="sunMinutes" aria-label="场景时间" min="0" max="1439" value="720" disabled />
+        </label>
+        <div id="glowControls">
+          <label><input type="checkbox" id="sceneVolume" checked /> 体积雾与阴影</label>
+          <label><input type="checkbox" id="sceneGrade" checked /> 区域调色</label>
+          <label><input type="checkbox" id="sceneGlow" checked /> 场景辉光</label>
+        </div>
         <dl>
           <dt>Ctrl + M</dt><dd>开启 / 关闭背景音乐</dd>
           <dt>Shift + 右键</dt><dd>将背包里的单手武器装备到副手</dd>
@@ -476,6 +498,7 @@
           <dd>世界地图，滚轮缩放，拖动平移</dd>
           <dt>J / Shift+P</dt>
           <dd>打开藏品，管理坐骑或试穿职业套装</dd>
+          <dt>Z</dt><dd>地面停稳后播放坐骑特殊动作</dd>
           <dt>C / B</dt>
           <dd>人物装备 / 背包</dd>
           <dt>右键战利品</dt>

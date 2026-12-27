@@ -31,7 +31,7 @@ try {
     await page.waitForFunction(
       (id) =>
         document.querySelector('#mountList [aria-pressed=true]')?.dataset.mount === id &&
-        !document.querySelector('#collectMount').disabled,
+        !document.querySelector('[data-ride=stand]').disabled,
       id,
       { timeout: 30000 },
     );
@@ -44,16 +44,55 @@ try {
   await wait(() => Number(document.querySelector('#mountCount').textContent.split('/')[1]) > 500);
   assert.equal(packs.length, 0);
   assert.equal(await page.locator('#mountList button').count(), 5);
-  await wait(() => !demo.world.stream.loading && demo.world.stream.active.size === 4);
+  await wait(
+    () => !demo.world.stream.loading && demo.world.stream.active.size === 4 && demo.population.settled,
+  );
   const textures = () => page.evaluate(() => demo.world.stream.textureBytes);
   const initial = await textures();
   await shot('first');
+  const source = () => page.locator('#horseSource').innerText();
+  assert.match(await source(), /创建角色时获得/);
+  assert.match(await source(), /安格尔·斯塔特弗斯/);
+  await page.selectOption('#mountSourceFilter', 'local');
+  assert.equal(await page.locator('#mountList button').count(), 2);
+  assert.match(await source(), /东路试骑/);
+  await page.click('[data-mount=gryphon]');
+  assert.match(await source(), /展翅高飞/);
+  assert.match(await source(), /塔尼克·石喙/);
+  await page.selectOption('#mountSourceFilter', '');
   const ground = 'ride-8-2410',
     bird = 'ride-417-38046';
   await page.selectOption('#mountType', 'ground');
   await find('白马', ground);
+  assert.match(await source(), /绝版/);
   assert(await page.isDisabled('[data-ride=fly]'));
+  assert(await page.isDisabled('#summonHorse'));
+  assert(await page.isHidden('[data-ride=summon]'));
+  assert.equal(await page.getAttribute('[data-mount="' + ground + '"]', 'draggable'), null);
   await page.click('#collectMount');
+  await page.click('#favoriteMounts');
+  assert(await page.isDisabled('#summonHorse'));
+  await page.evaluate((id) => demo.mounts.use(id), ground);
+  assert(await page.evaluate(() => !demo.human.mount && !demo.equipment.state.collectedMounts?.length));
+  await page.click('#missingMounts');
+  await page.selectOption('#mountType', '');
+  await find('岩洞灵翼幼龙', 'ride-1744-112642');
+  assert.match(await source(), /伏龙之地.*翡翠梦境/);
+  await page.click('[data-ride=summon]');
+  await wait(() => document.querySelector('[data-ride=stand]').getAttribute('aria-pressed') === 'true');
+  assert(await page.isDisabled('#summonHorse'));
+  await find('Horse with Hat', 'ride-2992-144488');
+  await shot('placeholder');
+  // Exercise existing collection and action bar saves independently of stars.
+  const grant = (id) =>
+    page.evaluate((id) => {
+      (demo.equipment.state.collectedMounts ??= []).push(id);
+      demo.combat.bar.sync();
+      demo.equipment.persist();
+    }, id);
+  await page.click('#allMounts');
+  await grant(ground);
+  await find('白马', ground);
   await drag(ground, 6);
   await page.click('#summonHorse');
   await wait(() => demo.mounts.activeRig?.kind === 'ride-8-2410');
@@ -66,12 +105,12 @@ try {
   await wait(() => !demo.human.mount);
   await key('j');
   assert.equal(await textures(), initial, 'ground mount texture lease was not released');
+  await grant(bird);
   await page.selectOption('#mountType', 'flying');
   await find('堕落火鹰', bird);
   await page.click('[data-ride=takeoff]');
   await wait(() => document.querySelector('[data-ride=fly]').getAttribute('aria-pressed') === 'true');
   await shot('preview');
-  await page.click('#collectMount');
   await drag(bird, 7);
   await page.click('#summonHorse');
   await wait(
@@ -105,13 +144,30 @@ try {
   await wait(() => document.querySelectorAll('#mountList button').length === 3);
   await find('堕落火鹰', bird);
   await page.click('#collectMount');
-  assert.equal(await page.evaluate(() => demo.equipment.state.bar[6]), null);
+  assert.equal(await page.evaluate(() => demo.equipment.state.bar[6]), bird);
+  assert(await page.evaluate((id) => demo.equipment.state.favoriteMounts.includes(id), ground));
   assert.equal(await page.evaluate(() => demo.equipment.state.bar[5]), ground);
   await key('Escape');
   await key('j');
   await page.click('#allMounts');
-  await page.fill('#mountSearch', '红色幼龙');
-  await wait(() => document.querySelector('[data-mount="ride-249-25835"]'));
+  await find('龙眠联军', 'ride-249-25835');
+  await page.selectOption('#mountSourceFilter', 'vendor');
+  assert.match(await source(), /希尔丝塔萨.*龙骨荒野.*崇拜.*2000 金/);
+  await shot('vendor');
+  await find('暗色作战塔布羊', 'ride-151-19303');
+  await wait(() => document.querySelector('#horseSource').textContent.includes('哈兰作战勋章'));
+  assert.match(await source(), /部落/);
+  assert.doesNotMatch(await source(), /[|]|物品 #/);
+  await shot('barter');
+  await page.selectOption('#mountSourceFilter', 'drop');
+  await wait(() => document.querySelector('#mountPage').textContent === '0 项');
+  await find('巫妖王', 'ride-363-31007');
+  assert.match(await source(), /巫妖王.*冰冠堡垒/);
+  await shot('drop');
+  await page.selectOption('#mountSourceFilter', 'quest');
+  await find('伏龙之地', 'ride-1744-112642');
+  assert(await page.isDisabled('#summonHorse'));
+  await page.selectOption('#mountSourceFilter', '');
   await find('重装战育荒牛', 'ride-1368-96469');
   await find('季鹍之嗣', 'ride-543-47983');
   await page.click('[data-ride=hover]');
@@ -126,14 +182,23 @@ try {
     ['石铸哨兵', 'ride-2922-140847', false],
     ['雏龙', 'ride-1690-107459', true],
   ]) {
+    await grant(id);
     await find(name, id);
-    await page.click('#collectMount');
     await drag(id, 8);
     await page.click('#summonHorse');
     await page.waitForFunction((id) => demo.mounts.activeRig?.kind === id, id);
+    if (!form) {
+      await wait(() => demo.mounts.activeRig.animation === 1496);
+      assert.equal(await page.evaluate(() => demo.mounts.activeRig.actions[1496].repetitions), 1);
+      if (id === 'ride-1744-112642') {
+        await shot('summon');
+        await wait(() => demo.mounts.activeRig.animation === demo.human.mount.actions.stand);
+      }
+    }
     await page.keyboard.down('Space');
     await wait(() => demo.human.airborne && demo.human.mesh.position.z > 14);
     await page.keyboard.up('Space');
+    assert.notEqual(await page.evaluate(() => demo.mounts.activeRig.animation), 1496);
     assert.equal(await page.evaluate(() => demo.human.mesh.visible), !form);
     await shot(id);
     await key('8');

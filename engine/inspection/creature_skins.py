@@ -25,10 +25,11 @@ def rows(
         raise ValueError(f"Unsupported WDC5 layout for {fid}")
     meta = 204 + sections * 40 + 4 * header[1]
     palette = meta + header[13]
+    common = palette + header[15]
     fields = []
     text_offsets = {}
     for j in range(header[13] // 24):
-        bit, width, size, mode, _, _, length = struct.unpack_from(
+        bit, width, size, mode, default, _, length = struct.unpack_from(
             "<HH5I", data, meta + 24 * j
         )
         if j in strings:
@@ -36,19 +37,34 @@ def rows(
                 raise ValueError(f"Unexpected string {fid}:{j}")
             text_offsets[j] = bit // 8
         if j in columns:
-            if (mode, length) != columns[j] or not width or bit + width > stride * 8:
+            if (
+                (mode, length) != columns[j]
+                or (not width and mode != 2)
+                or bit + width > stride * 8
+            ):
                 raise ValueError(f"Unexpected field {fid}:{j}")
             values = None
-            if mode in (3, 4):
+            if mode == 2:
+                # Common data stores sparse overrides keyed by record ID.
+                if width or common + size > len(data) or size % 8:
+                    raise ValueError(f"Invalid common field {fid}:{j}")
+                values = dict(
+                    struct.iter_unpack("<II", memoryview(data)[common : common + size])
+                )
+                bit = default
+            elif mode in (3, 4):
                 fmt = "<%dI" % (length or 1)
                 values = list(struct.iter_unpack(fmt, data[palette : palette + size]))
             fields.append((bit, (1 << width) - 1, values))
         if mode in (3, 4):
             palette += size
+        if mode == 2:
+            common += size
     if len(fields) != len(columns) or palette != meta + header[13] + header[15]:
         raise ValueError("Incomplete DB2 metadata")
     if len(strings) != len(text_offsets):
         raise ValueError("Missing DB2 string fields")
+    uses_common = any(mode == 2 for mode, _ in columns.values())
     originals = {}
     copies = []
     # String offsets refer to all record blocks followed by all string blocks,
@@ -69,6 +85,8 @@ def rows(
         end = ids + id_size + 8 * ncopy
         if end > len(data) or id_size not in (0, count * 4):
             raise ValueError("Incomplete public DB2 section")
+        if uses_common and (ncopy or (not id_size and header[9] >> 16 != min(columns))):
+            raise ValueError("Common fields require a leading ID and direct rows")
         if parent_ids is not None and (not parent or ncopy):
             raise ValueError("Parent subset requires a direct relationship table")
         if parent:
@@ -93,6 +111,9 @@ def rows(
             if id_size:
                 row.append(struct.unpack_from("<I", data, ids + i * 4)[0])
             for bit, mask, values in fields:
+                if not mask:
+                    row.append(values.get(row[0], bit))
+                    continue
                 v = (word >> bit) & mask
                 if values is None:
                     row.append(v)

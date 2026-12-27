@@ -36,6 +36,7 @@ export function createRangedCombat({
     if (!cast) return;
     if (cast.effect) world.endSpell(cast.effect);
     cast = null;
+    human.drawDuration = 0;
     meter.hidden = true;
     human.lock = 0;
     if (message) notice(message);
@@ -191,8 +192,10 @@ export function createRangedCombat({
     if (a.volley) {
       cast.next = 2;
       shoot(a, target);
-    } else if (a.role === 'archer') human.play(human.stance[2], true, false, 0.08 / duration);
-    else human.play(a.channel ? a.animation : 51);
+    } else if (a.role === 'archer') {
+      human.drawDuration = duration;
+      human.play(human.stance[2], true, false, 0.08 / duration);
+    } else human.play(a.channel ? a.animation : 51);
     human.lock = duration;
     if (effect) {
       world.spell(effect, human, duration, 0, true, a.channel ? null : human.castingHand);

@@ -3,6 +3,7 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { chromium } from 'playwright-core';
 import { python } from '../python.mjs';
+import { checkAtmosphere } from './atmosphere-browser.mjs';
 
 let service, browser, page;
 let base = process.env.CASC_BROWSER_URL;
@@ -62,6 +63,7 @@ try {
     );
   };
   await page.goto(base);
+  console.log('Volume and sky transition', await page.evaluate(checkAtmosphere));
   assert.deepEqual(await page.locator('nav a').evaluateAll((links) => links.map((a) => a.pathname)), [
     '/collections',
     '/resources',
@@ -72,6 +74,15 @@ try {
       document.querySelectorAll('.art img.ready').length === 3 && document.querySelector('#panorama .on'),
   );
   assert.equal(await page.locator('canvas').count(), 0);
+  await page.keyboard.press('Control+a');
+  assert.equal(await page.evaluate(() => getSelection().toString()), '');
+  assert(
+    await page.evaluate(
+      () => !document.querySelector('h1').dispatchEvent(
+        new MouseEvent('contextmenu', { bubbles: true, cancelable: true }),
+      ),
+    ),
+  );
   await shot('home');
   assert.equal(await page.getAttribute('html', 'lang'), 'zh-CN');
   await click('#language');
@@ -81,6 +92,10 @@ try {
   await page.goto(base + 'resources');
   assert.equal(await page.innerText('#sectionName'), 'Asset Browser');
   assert.match(await page.getAttribute('#query', 'placeholder'), /Search/);
+  await page.fill('#query', 'Duskwood');
+  await page.press('#query', 'Control+a');
+  assert(await page.locator('#query').evaluate((el) => el.selectionEnd - el.selectionStart === 8));
+  await page.fill('#query', '');
   await click('#language');
   await click('header .brand');
   await wait(() => document.querySelector('#panorama .on'));
@@ -202,6 +217,26 @@ try {
   assert.equal(await page.innerText('#note'), '');
   await click('#helm');
   await shot('raid');
+  // Exercise all classes on the same body and running pose. T32 mage
+  // shares M2 files across difficulties but only mythic uses PGD1 2602.
+  await page.selectOption('#role', '7');
+  await click('#tiers [data-tier="32"]');
+  await waitForGear();
+  assert.equal(await page.inputValue('#variant'), '3738');
+  for (const id of ['3739', '3740', '3737', '3738']) {
+    await page.selectOption('#variant', id);
+    await waitForGear();
+    assert.equal(await page.innerText('#note'), '');
+    assert.equal(await page.locator('#files a[href="/resources#5425271"]').count(), 1);
+  }
+  for (let role = 0; role < 13; role++) {
+    await page.selectOption('#role', String(role));
+    await waitForGear();
+    await page.selectOption('#action', '5');
+    await page.waitForTimeout(120);
+    assert.equal(await page.getAttribute('#tiers [data-tier="32"]', 'aria-pressed'), 'true');
+    assert.equal(await page.innerText('#note'), '');
+  }
   await page.selectOption('#role', '12');
   await wait(() => document.querySelector('#progress').hidden);
   assert.equal(await page.locator('#tiers button').count(), 14);
@@ -243,6 +278,22 @@ try {
   assert((await zh('力量头盔', 'blp')).some((v) => v.id === 141061));
   assert((await zh('发条侏儒', 'm2')).some((v) => v.id === 123248));
   assert((await zh('冰冠堡垒', 'map')).some((v) => v.id === 820428));
+  for (const [term, root] of [
+    ['大要塞', 106681],
+    ['Big Keep', 106681],
+    ['暴风要塞', 331158],
+    ['sToRmWiNd kEeP', 331158],
+    ['人类 barracks', 106907],
+    ['西泉要塞', 106907],
+    ["Lion's Pride Inn", 106851],
+  ]) {
+    const hits = await zh(term, 'wmo');
+    assert.equal(hits[0]?.id, root, term);
+    assert(hits[0].wmoName.zh && hits[0].wmoName.en);
+    assert.equal(hits.filter((r) => r.id === root).length, 1);
+  }
+  assert((await zh('大要塞', 'all')).some((r) => r.id === 106681));
+  assert(!(await zh('大要塞', 'm2')).some((r) => r.id === 106681));
   if (status.hasList) {
     const mixed = await zh('火鹰 firehawk_mount', 'm2');
     assert(mixed.some((v) => v.id === 514089 && v.path.endsWith('firehawk_mount.m2')));
@@ -322,6 +373,19 @@ try {
   await wait(() => document.querySelector('#results .item[data-display]'));
   assert.equal(await page.locator('#results .item:not([data-display])').count(), 0);
   assert.match(await page.textContent('#page'), /共 \d+ 条/);
+  await page.selectOption('#mountSourceFilter', 'drop');
+  await page.fill('#query', '巫妖王');
+  await page.press('#query', 'Enter');
+  await click('#results [data-display="31007"]');
+  await wait(() => document.querySelector('#mountOrigin').innerText.includes('冰冠堡垒'));
+  assert.match(await page.innerText('#mountOrigin'), /巫妖王/);
+  await shot('mount-source');
+  await page.selectOption('#mountSourceFilter', 'vendor');
+  await page.fill('#query', '龙眠联军');
+  await page.press('#query', 'Enter');
+  await click('#results [data-display="25835"]');
+  await wait(() => document.querySelector('#mountOrigin').innerText.includes('2000 金'));
+  await page.selectOption('#mountSourceFilter', '');
   const mountRows = await zh('火鹰', 'mount');
   assert.deepEqual(
     mountRows.filter((r) => r.id === 514089).map((r) => r.mountDisplay),
@@ -352,6 +416,7 @@ try {
   }
   await click('#language');
   await mountTest('Corrupted Fire Hawk', 514089, 38046);
+  await wait(() => document.querySelector('#mountOrigin').innerText.includes('Achievement'));
   assert.match(await page.innerText('#name'), /Corrupted Fire Hawk/);
   const riderCanvas = await page.locator('#viewport canvas').elementHandle();
   await click('#language');
@@ -372,6 +437,7 @@ try {
   await wait(() => document.querySelector('#rideStatus').textContent.includes('91'));
   await click('#skinPrev');
   await wait(() => location.hash === '#514089?mount=38032');
+  await wait(()=>document.querySelector('#mountOrigin').innerText.includes('坐骑狂人'));
   assert.equal(await page.locator('#slots input').first().inputValue(), '512366');
   await mountTest('金色狮鹫', 124298, 17697);
   await click('[data-motion=takeoff]');
@@ -753,10 +819,210 @@ try {
   await show(917909);
   await page.selectOption('#animation', '1.2');
   await wait(() => document.querySelector('#seek').value > 0);
+  // Silvermoon uses the first MOMT slot for an environment, not paint.
+  // MPY2 is needed even when only requesting the full preview packet.
+  const bank = await effectModel(5947469);
+  assert(bank.groups.some((g) => g.indoor && g.ambient.length === 9));
+  for (const g of bank.groups) {
+    assert(g.collision[1] > 0);
+    assert.equal(g.surfaceWeights[1], g.v[1] / 2);
+    assert.equal(g.layerUV[1], g.v[1] / 4);
+    assert.equal(g.surfaceUV.length, 2);
+    assert(g.surfaceUV.every((uv) => uv[1] === g.v[1] / 4));
+  }
+  const paint = bank.groups.flatMap((g) => g.parts).filter((part) => part[4]?.wmo === 23);
+  assert(paint.length > 0);
+  for (const [main, , , , fx] of paint) {
+    assert.equal(fx.surfaces.length, 4);
+    assert.equal(fx.heights.length, 4);
+    assert(fx.surfaces.includes(main));
+    assert.notEqual(main, fx.reflection);
+  }
+  assert(paint.some((p) => bank.textures[p[4].reflection] === 'opaque-1267167'));
+  await show(5947469);
+  await wait(() => !document.querySelector('#walkBar').hidden);
+  await shot('silvermoon-bank');
+  await click('#weatherToggle');
+  await page.selectOption('#skyMode', 'snow');
+  await wait(() => document.querySelector('#lightSource').textContent.startsWith('Light '));
+  await page.fill('#skyHour', '1380');
+  await wait(() => document.querySelector('#skyTime').textContent === '23:00');
+  await click('#worldGlow');
+  await shot('wmo-snow');
+  await click('#worldGlow');
+  await page.selectOption('#skyMode', 'studio');
+  await click('#weatherToggle');
+  for (const id of [4191779, 1119212, 1738322, 1610310]) await show(id);
+  // This keep is a blockout. All three groups use the same solid, opaque BLP.
+  const keep = await effectModel(106681);
+  assert.deepEqual(keep.textures, ['opaque-128963']);
+  assert.equal(keep.groups.length, 3);
+  await page.fill('#query', 'Big Keep');
+  await click('[data-type=wmo]');
+  await wait(() => document.querySelector('#results [data-id="106681"] .wmo-file'));
+  assert.match(await page.innerText('#results [data-id="106681"]'), /大型要塞.*Big Keep.*big_keep\.wmo/s);
+  await click('#results [data-id="106681"]');
+  await wait(() => document.querySelector('#meta .source-texture'));
+  assert.match(await page.innerText('#hint'), /纯色占位贴图/);
+  assert.equal(await page.innerText('#name'), '大型要塞 / Big Keep · big_keep.wmo');
+  await click('#language');
+  assert.match(await page.innerText('#hint'), /solid-color placeholder/);
+  assert.equal(await page.innerText('#name'), 'Big Keep / 大型要塞 · big_keep.wmo');
+  assert.equal(await page.inputValue('#query'), 'Big Keep');
+  await click('#language');
+  await click('#meta .source-texture');
+  await wait(() => location.hash === '#128963' && document.querySelector('#image').naturalWidth === 64);
+  assert.equal(await page.locator('#meta .source-texture').count(), 0);
   await show(106851);
+  assert.equal(await page.locator('#meta .source-texture').count(), 0);
   assert(await page.locator('#particles').isHidden());
   assert(await page.locator('#skins').isHidden());
+  const innLoaded = () =>
+    wait(() => /^M2 (\d+) \/ \1$/.test(document.querySelector('#decorStats').textContent));
+  await innLoaded();
+  assert.match(
+    await page.getAttribute('#decorStats', 'title'),
+    /[1-9]\d* 个动画实例.*[1-9]\d* 个发射器.*[1-9]\d* 个光源/,
+  );
   await shot('wmo');
+  await click('#decor');
+  await wait(() => !document.querySelector('#decorStats').textContent);
+  const checkSunlight = async () => {
+    await click('#weatherToggle');
+    await click('#windowSun');
+    await wait(() => document.querySelector('#skyTime').textContent === '08:15' &&
+        document.querySelector('#tourLevel').value === '2');
+    assert(await page.isChecked('#worldVolume'));
+    assert.equal(await page.inputValue('#skyMode'), 'clear');
+    assert(await page.isHidden('#weatherPanel'));
+  };
+  const tourRequests = [];
+  const recordTour = (req) => {
+    const url = new URL(req.url());
+    if (['/api/audio', '/api/resident'].includes(url.pathname)) tourRequests.push(url.search);
+  };
+  page.on('request', recordTour);
+  await click('#immersive');
+  await wait(() => document.querySelector('#stage').classList.contains('immersive'));
+  await innLoaded();
+  if (await page.isVisible('#tourSource')) {
+    await wait(() => Number(document.querySelector('#tourCount').textContent) > 0);
+    assert(tourRequests.some((v) => v.startsWith('?kind=db.')));
+    await click('#tourSource');
+    assert.equal(await page.getAttribute('#tourSource', 'aria-pressed'), 'false');
+  }
+  await wait(() => document.querySelector('#residents').textContent.includes('旅店老板法雷'));
+  assert(await page.isVisible('#tourPanel'));
+  assert(tourRequests.includes('?kind=host'));
+  assert(tourRequests.includes('?id=53748') && tourRequests.includes('?id=537422'));
+  await click('#tourSound');
+  assert.equal(await page.getAttribute('#tourSound', 'aria-pressed'), 'false');
+  await click('#tourSound');
+  await click('#tourPeople');
+  assert.equal(await page.locator('#residents span').count(), 0);
+  await click('#tourPeople');
+  await wait(() => Number(document.querySelector('#tourCount').textContent) >= 4);
+  await click('#language');
+  await wait(() => document.querySelector('#residents').textContent.includes('Innkeeper Farley'));
+  await click('#language');
+  await checkSunlight();
+  await click('#walkExit');
+  assert(await page.isHidden('#tourPanel'));
+  assert.equal(await page.locator('#residents span').count(), 0);
+  await wait(() => !document.querySelector('#decorStats').textContent);
+  await click('#decor');
+  await innLoaded();
+  // Two stacked floors, a low prop and a completely blocked room.
+  await page.evaluate(async () => {
+    const { prepareWalk, safeStart, triangleIndex } = await import('/walk.js');
+    const floor = (z, r = 12) => ({
+      v: [-r, -r, z, r, -r, z, r, r, z, -r, r, z],
+      t: [0, 1, 2, 0, 2, 3],
+      stride: 3,
+    });
+    const { spawn, world } = prepareWalk({ walk: [[0, 0, 0, 1, 0]], groups: [floor(0), floor(4)] });
+    const find = (z) => safeStart(world, spawn.clone().setZ(z), 0)?.spawn;
+    if (find(4)?.z !== 4 || find(0)?.z !== 0 || find(20)) throw Error('Invalid floor selection');
+    world.obstacles.add(triangleIndex([floor(1, 0.5)]));
+    if (!(find(0)?.length() > 0.5)) throw Error('Start overlaps a prop');
+    world.obstacles.add(triangleIndex([floor(1.3)]));
+    if (find(0)) throw Error('Insufficient headroom');
+  });
+  // Probe real packets without decoding a whole city's textures. Resist
+  // spawning in an arbitrary room just because it has a walkable floor.
+  for (const [id, x, y, length] of [
+    [113992, 14, 0, 60], // Ironforge, through the snowy approach and up the steps
+    [109550, 97, 49, 30], // exterior cave
+    [109567, 167, -136, 25], // immediately inside the instance portal
+    [109591], // teeth decoration, no interior
+  ]) {
+    const route = await page.evaluate(async (id) => {
+      const { prepareWalk } = await import('/walk.js');
+      const packet = await (await fetch('/api/model?id=' + id)).arrayBuffer();
+      const length = new DataView(packet).getUint32(0, true);
+      const data = JSON.parse(new TextDecoder().decode(new Uint8Array(packet, 4, length)));
+      if (id === 113992) {
+        const tiles = data.groups.flatMap((g) => g.tiles ?? []);
+        if (tiles.length < 100 || !tiles.some(([id]) => id === 217450))
+          throw Error('Missing Ironforge minimap');
+        if (data.decor.placements.length < 3000 || !data.decor.portals.length)
+          throw Error('Incomplete Ironforge scene');
+      }
+      const buf = packet.slice(4 + length);
+      const route = prepareWalk(data, {
+        f32: (args) => new Float32Array(buf, ...args),
+        u16: (args) => new Uint16Array(buf, ...args),
+      });
+      if (!route) return null;
+      const { spawn, yaw, world } = route;
+      const { residents } = await import('/residents.js');
+      const area = residents(id);
+      const near = area.jobs.filter((j) => spawn.distanceTo(spawn.clone().fromArray(j.path[0])) < 48);
+      if (!near.some((j) => j.path.length > 1) || !area.music.length || !area.ambient)
+        throw Error('No local population or soundscape ' + id);
+      if (id === 113992 && !near.some((j) => j.kind === 'mountaineer')) throw Error('No guards');
+      if (id === 109567 && !near.some((j) => j.kind === 'guide')) throw Error('No disciple');
+      const p = spawn.clone();
+      const dx = 0.15 * Math.cos(yaw),
+        dy = 0.15 * Math.sin(yaw);
+      for (let i = 0; i < 480 && world.step(p, dx, dy, p.z, 1.95); i++) {}
+      return { x: spawn.x, y: spawn.y, distance: p.distanceTo(spawn), rise: p.z - spawn.z };
+    }, id);
+    if (!length) assert.equal(route, null);
+    else {
+      assert(Math.hypot(route.x - x, route.y - y) < 3, 'wrong entrance ' + id);
+      assert(route.distance >= length, 'blocked entrance ' + id);
+      if (id === 113992) assert(route.rise > 3);
+    }
+  }
+  assert(await page.isVisible('#walk'));
+  tourRequests.length = 0;
+  const walkModel = page.waitForResponse((res) => res.url().includes('walk=1'));
+  await click('#walk');
+  assert((await walkModel).ok());
+  await wait(() => document.querySelector('#stage').classList.contains('walking'));
+  assert(await page.isHidden('#wire'));
+  await wait(() => !document.querySelector('#decorStats').textContent);
+  assert(await page.isHidden('#decorBar'));
+  assert(await page.isVisible('#tourCanvas'));
+  await page.keyboard.down('w');
+  await page.keyboard.press('Space');
+  await page.waitForTimeout(350);
+  await page.keyboard.up('w');
+  assert.deepEqual(tourRequests, []);
+  page.off('request', recordTour);
+  await click('#walkReset');
+  await click('#language');
+  assert.equal(await page.innerText('#walkReset'), 'Return to entrance');
+  await click('#language');
+  await page.keyboard.press('Escape');
+  assert(await page.isVisible('#walk'));
+  assert(await page.isVisible('#wire'));
+  await innLoaded();
+  await click('#walk');
+  await wait(() =>
+    document.querySelector('#links [data-id="106852"] strong')?.textContent.includes('Goldshire Inn'),
+  );
   await click('#links [data-id="106852"]');
   await wait(
     () =>
@@ -764,10 +1030,92 @@ try {
       document.querySelector('#sub').textContent.includes('三角形') &&
       document.querySelector('#message').hidden,
   );
+  assert(await page.isHidden('#walkBar'));
+  assert(!(await page.locator('#stage').evaluate((el) => el.classList.contains('walking'))));
   await click('#parents');
   await wait(() => document.querySelector('#links [data-id="106851"]'));
   await click('#back');
   await wait(() => location.hash === '#106851');
+  // Duskwood Inn has no hand-authored residents. Its DB2 music must also
+  // work without the optional world database.
+  await show(106747);
+  await wait(() => document.querySelector('#entryLabel').offsetWidth > 0);
+  await click('#pickStart');
+  await page.keyboard.press('Escape');
+  assert(await page.isHidden('#pickHint'));
+  await click('#pickStart');
+  await click('#viewport canvas');
+  await wait(() => document.querySelector('#startLabel').offsetWidth > 0);
+  const roof = await page.locator('#startLabel').boundingBox();
+  await click('#lowerStart');
+  await wait(() => document.querySelector('#toast').textContent.includes('已切换到下方楼层'));
+  await page.waitForFunction(
+    (y) => document.querySelector('#startLabel').getBoundingClientRect().y > y + 10,
+    roof.y,
+  );
+  await page.route(
+    '**/api/population?*',
+    (route) => route.fulfill({ headers: { 'Cache-Control': 'no-store' }, json: { jobs: [] } }),
+    { times: 1 },
+  );
+  // Chrome can reuse Goldshire's media without issuing another request.
+  // Observe actual playback and cleanup on the detached audio elements.
+  await page.evaluate(() => {
+    window.innSounds = [];
+    window.Audio = class extends Audio {
+      constructor() {
+        super();
+        window.innSounds.push(this);
+      }
+    };
+  });
+  await click('#immersive');
+  await wait(() => document.querySelector('#stage').classList.contains('immersive'));
+  await innLoaded();
+  await wait(() => document.querySelector('#lightSource').textContent.startsWith('Light '));
+  assert(await page.isChecked('#worldGlow'));
+  assert(await page.isHidden('#tourPeople'));
+  assert(await page.isVisible('#tourSound'));
+  assert(await page.isHidden('#startLabel'));
+  assert(await page.isHidden('#entryLabel'));
+  await wait(() =>
+    [53748, 537422].every((id) =>
+      window.innSounds.some((a) => a.src.endsWith('id=' + id) && a.currentTime > 0.25 && !a.paused),
+    ),
+  );
+  // The Duskwood inn has a basement, entrance and upper floor.
+  assert.equal(await page.locator('#tourLevel option').count(), 3);
+  assert.equal(await page.inputValue('#tourLevel'), '1');
+  await click('#tourSize');
+  const map = page.locator('#tourCanvas');
+  await page.selectOption('#tourLevel', '2');
+  await wait(() => document.querySelector('#tourFollow').getAttribute('aria-pressed') === 'false');
+  const bounds = await map.boundingBox();
+  await map.click({ position: { x: bounds.width * 0.74, y: bounds.height * 0.54 } });
+  await wait(() => document.querySelector('#tourFollow').getAttribute('aria-pressed') === 'true');
+  assert.equal(await page.inputValue('#tourLevel'), '2');
+  await page.keyboard.press('Home');
+  await wait(() => document.querySelector('#tourLevel').value === '1');
+  await page.selectOption('#tourLevel', '0');
+  await map.click();
+  await wait(() => document.querySelector('#tourFollow').getAttribute('aria-pressed') === 'true');
+  assert.equal(await page.inputValue('#tourLevel'), '0');
+  await click('#tourHide');
+  assert(await map.isHidden());
+  await click('#tourShow');
+  await checkSunlight();
+  await click('#walkExit');
+  assert(await map.isHidden());
+  assert(await page.isHidden('#tourPanel'));
+  await wait(() => document.querySelector('#startLabel').offsetWidth > 0);
+  await click('#clearStart');
+  await wait(() => document.querySelector('#startLabel').hidden);
+  assert(await page.isVisible('#entryLabel'));
+  assert(await page.evaluate(() => window.innSounds.every((a) => a.paused && !a.src)));
+  await page.evaluate(() => {
+    window.Audio = Object.getPrototypeOf(window.Audio);
+    delete window.innSounds;
+  });
   await show(131152);
   await click('[data-channel=alpha]');
   await wait(
@@ -854,6 +1202,35 @@ try {
   await settled();
   await wait(() => document.querySelector('#flightStats').textContent.startsWith('2 '));
   await shot('city');
+  // Exercise the same materials through the streamed ADT texture pool.
+  await page.evaluate(() => {
+    performance.clearResourceTimings();
+    performance.setResourceTimingBufferSize(4000);
+  });
+  await page.fill('#col', '41');
+  await page.fill('#row', '16');
+  await click('#tileJump button');
+  await wait(() => location.hash === '#6174016');
+  await settled();
+  await shot('silvermoon');
+  // Silvermoon sends an M2 background and a flattened color cube.
+  await wait(() =>
+    ['skybox', 'grade'].every((kind) =>
+      performance
+        .getEntriesByType('resource')
+        .some((e) => e.name.includes('/api/' + kind + '?id=') && e.decodedBodySize > 0),
+    ),
+  );
+  await click('#weatherToggle');
+  await wait(() => document.querySelector('#lightSource').textContent.startsWith('Light '));
+  await click('#worldGrade');
+  await page.selectOption('#skyMode', 'storm');
+  await click('#worldGlow');
+  await shot('silvermoon-storm');
+  await click('#worldGrade');
+  await click('#worldGlow');
+  await page.selectOption('#skyMode', 'clear');
+  await click('#weatherToggle');
   await page.fill('#mapFilter', '828395');
   assert.equal(await page.locator('#mapChoice option').count(), 2);
   await page.selectOption('#mapChoice', '828395');
@@ -868,7 +1245,7 @@ try {
   await shot('small');
   assert.deepEqual(errors, []);
   console.log(
-    'PASS: browser preview, DB2 skins, references, animation, particles, ribbons, BLP alpha, audio, ADT flight, picking, map changes, no-store',
+    'PASS: browser preview, WMO interiors and walkthroughs, DB2 skins, references, animation, particles, ribbons, BLP alpha, audio, ADT flight, picking, map changes, no-store',
   );
 } finally {
   if (page)

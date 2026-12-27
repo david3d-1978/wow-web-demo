@@ -57,7 +57,8 @@ def blp(fid, limit=None):
 def decode_blp(data, limit=None):
     width, height = struct.unpack_from("<II", data, 12)
     kind, depth, encoding = data[8:11]
-    if data[:4] == b"BLP2" and kind == 2 and encoding in (0, 1, 7):
+    raw_bgra = kind == 3 and encoding in (2, 8)
+    if data[:4] == b"BLP2" and (raw_bgra or (kind == 2 and encoding in (0, 1, 7))):
         # For the dense-city texture tier, select a native mip before decoding.
         level = 0
         while (
@@ -73,6 +74,12 @@ def decode_blp(data, limit=None):
             height //= 2
         offset = struct.unpack_from("<I", data, 20 + 4 * level)[0]
         length = struct.unpack_from("<I", data, 84 + 4 * level)[0]
+        if raw_bgra:
+            if length != width * height * 4 or offset + length > len(data):
+                raise ValueError("Invalid BGRA mip size")
+            return Image.frombytes(
+                "RGBA", (width, height), bytes(data[offset : offset + length]), "raw", "BGRA"
+            )
         if width % 4 == height % 4 == 0 and length == width * height // (
             2 if not encoding else 1
         ):

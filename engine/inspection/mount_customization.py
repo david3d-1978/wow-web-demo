@@ -19,6 +19,11 @@ def _resolve():
         for display, extra in rows(1108759, 0x7275F5F6, {0: (5, 0), 7: (5, 0)})
         if extra and display in wanted
     }
+    return resolve_extras(extras)
+
+
+def resolve_extras(extras):
+    """Resolve display-specific geometry and material slots from public DB2 rows."""
     options = defaultdict(dict)
     for _, option, choice, extra in rows(
         3692043, 0x2F331C33, {0: (3, 0), 1: (3, 0)}, parent=True, parent_ids=extras

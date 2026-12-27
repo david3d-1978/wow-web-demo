@@ -1,4 +1,5 @@
 import * as T from '/three/three.module.js';
+import { airMaterial } from './air.js';
 import { material } from './materials.js';
 import { meshEffects, effectPool } from '../animation/model-effects.js';
 import { span } from './stream.js';
@@ -113,7 +114,17 @@ export function landscape(tile, d, f32, bytes) {
   const layers = new T.DataTexture(bytes(d.layers), 16, 16);
   layers.needsUpdate = true;
   tile.extra.push(tiles, alpha, layers);
+  const overlays = (d.overlays ?? []).map(([lookup, weights]) => {
+    const info = new T.DataTexture(bytes(lookup), 16, 32);
+    const masks = new T.DataArrayTexture(bytes(weights), 64, 64, weights[1] / (64 * 64 * 4));
+    masks.minFilter = masks.magFilter = T.LinearFilter;
+    info.needsUpdate = masks.needsUpdate = true;
+    tile.extra.push(info, masks);
+    return { info, masks };
+  });
   const mat = new T.MeshLambertMaterial();
+  // A single view can contain legacy terrain and extended tiles together.
+  mat.customProgramCacheKey = () => 'adt-layers-' + overlays.length;
   mat.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, {
       tiles: { value: tiles },
@@ -122,23 +133,47 @@ export function landscape(tile, d, f32, bytes) {
     });
     s.vertexShader =
       'varying vec2 tileUV;\n' + s.vertexShader.replace('#include <uv_vertex>', 'tileUV=uv;');
+    let uniforms = '', blend = '';
+    overlays.forEach(({ info, masks }, i) => {
+      s.uniforms['layerInfo' + i] = { value: info };
+      s.uniforms['layerMasks' + i] = { value: masks };
+      uniforms += `uniform sampler2D layerInfo${i}; uniform highp sampler2DArray layerMasks${i};\n`;
+      // Explicit UV gradients keep mip selection valid in divergent branches.
+      blend += `{
+        ivec2 chunk = ivec2(floor(tileUV));
+        vec2 page = floor(texelFetch(layerInfo${i}, chunk + ivec2(0,16), 0).rg * 255. + .5);
+        if (page.y > 0.) {
+          vec4 extraIds = floor(texelFetch(layerInfo${i}, chunk, 0) * 255. + .5);
+          vec4 mask = texture(layerMasks${i}, vec3(localUV, page.x));
+          for (int j = 0; j < 4; j++) {
+            if (float(j) < page.y && mask[j] > 0.)
+              base = mix(base, textureGrad(tiles, vec3(t, extraIds[j]), dx, dy).rgb, mask[j]);
+          }
+        }
+      }`;
+    });
     s.fragmentShader =
-      'varying vec2 tileUV; uniform highp sampler2DArray tiles; uniform sampler2D splat,layers;\n' +
+      uniforms + 'varying vec2 tileUV; uniform highp sampler2DArray tiles; uniform sampler2D splat,layers;\n' +
       s.fragmentShader.replace(
         '#include <map_fragment>',
         `
       vec2 size=vec2(16.,16.);
       vec4 ids=floor(texture2D(layers,tileUV/size)*255.+.5);
-      vec3 w=texture2D(splat,(floor(tileUV)+(fract(tileUV)*63.+.5)/64.)/size).rgb;
+      vec2 localUV=(fract(tileUV)*63.+.5)/64.;
+      vec3 w=texture2D(splat,(floor(tileUV)+localUV)/size).rgb;
       vec2 t=tileUV*8.;
       vec3 base=texture(tiles,vec3(t,ids.x)).rgb;
       base=mix(base,texture(tiles,vec3(t,ids.y)).rgb,w.r);
       base=mix(base,texture(tiles,vec3(t,ids.z)).rgb,w.g);
-      diffuseColor.rgb*=mix(base,texture(tiles,vec3(t,ids.w)).rgb,w.b);
+      base=mix(base,texture(tiles,vec3(t,ids.w)).rgb,w.b);
+      ${overlays.length ? 'vec2 dx=dFdx(t), dy=dFdy(t);' : ''}
+      ${blend}
+      diffuseColor.rgb*=base;
     `,
       );
   };
-  const ground = new T.Mesh(geo, mat);
+  const ground = new T.Mesh(geo, airMaterial(mat));
+  ground.userData.airCaster = true;
   ground.receiveShadow = true;
   scene.add(ground);
   const water = new T.InstancedMesh(
@@ -156,6 +191,7 @@ export function landscape(tile, d, f32, bytes) {
   });
   height.water = (x, y) =>
     surfaces.get(Math.floor((north - x) / step) * 128 + Math.floor((west - y) / step));
+  airMaterial(water.material);
   scene.add(water);
   height.cut = (x, y) => cut((west - y) / step, (north - x) / step);
   return height;
@@ -207,11 +243,21 @@ export function assetPack(scene, d, buf, maps, sharedGeometry = null, common = n
       ['uv', 2, 6],
     ])
       g.setAttribute(attr, new T.InterleavedBufferAttribute(v, len, off));
+    if (obj.daylight) g.userData.daylight = obj.daylight;
     if (obj.light) g.setAttribute('baked', new T.BufferAttribute(bytes(obj.light), 4, true));
     if (obj.secondUV) g.setAttribute('secondUV', new T.BufferAttribute(f32(obj.secondUV), 2));
-    if (obj.layerUV) {
-      g.setAttribute('layerUV', new T.BufferAttribute(f32(obj.layerUV), 2));
-      g.setAttribute('layerWeight', new T.BufferAttribute(bytes(obj.layerWeight), 1, true));
+    if (obj.layerUV || obj.layerWeight || obj.surfaceUV) {
+      const primary = g.getAttribute('uv');
+      const coords = (ref) => ref ? new T.BufferAttribute(f32(ref), 2) : primary;
+      g.setAttribute('layerUV', coords(obj.layerUV));
+      if (obj.layerWeight)
+        g.setAttribute('layerWeight', new T.BufferAttribute(bytes(obj.layerWeight), 1, true));
+      if (obj.surfaceUV) {
+        g.setAttribute('surfaceUV3', coords(obj.surfaceUV[0]));
+        g.setAttribute('surfaceUV4', coords(obj.surfaceUV[1]));
+        if (obj.surfaceWeights)
+          g.setAttribute('surfaceWeights', new T.BufferAttribute(bytes(obj.surfaceWeights), 4, true));
+      }
     }
     g.setIndex(new T.BufferAttribute(u16(obj.t), 1));
     for (const [tex, start, count, mode, fx = {}] of obj.parts) {
@@ -311,19 +357,20 @@ export function assetPack(scene, d, buf, maps, sharedGeometry = null, common = n
         if (!piece.visible) continue;
         if (rig) {
           piece.updateWorldMatrix(true, false);
-          animateRig(rig, dt, cam);
+          animateRig(rig, dt, cam, self);
         }
         motion?.(rig?.animation ?? 0, rig?.actions[rig.animation]?.time ?? mixer.time, dt);
       }
       gearFX.update(dt, cam);
     }
-    let dress, disposePreview;
+    let dress, disposePreview, bodyAtlas;
     if (kind === 'human') {
       const canvas = document.createElement('canvas');
       canvas.width = obj.custom ? 1024 : maps[d.textures.indexOf(obj.bodyKey)].image.width;
       canvas.height = 512;
       const ctx = canvas.getContext('2d'),
         skinMap = new T.CanvasTexture(canvas);
+      bodyAtlas = skinMap;
       skinMap.flipY = false;
       skinMap.colorSpace = T.SRGBColorSpace;
       skinMap.anisotropy = 4;
@@ -392,9 +439,10 @@ export function assetPack(scene, d, buf, maps, sharedGeometry = null, common = n
     mesh.frustumCulled = false;
     const mixer = new T.AnimationMixer(mesh),
       actions = {};
+    // Global loops are shared by the stand, draw and release sequences.
+    const global = new Map();
     for (const [id, [length, tracks]] of Object.entries(obj.clips)) {
-      const parsed = [],
-        global = new Map();
+      const parsed = [];
       for (const [i, k, t, v, inter, period] of tracks) {
         const Track = k === 1 ? T.QuaternionKeyframeTrack : T.VectorKeyframeTrack;
         const track = new Track(
@@ -404,14 +452,14 @@ export function assetPack(scene, d, buf, maps, sharedGeometry = null, common = n
           inter ? T.InterpolateLinear : T.InterpolateDiscrete,
         );
         if (scenery && period) {
-          if (!global.has(period)) global.set(period, []);
-          global.get(period).push(track);
+          if (!global.has(period)) global.set(period, new Map());
+          global.get(period).set(track.name, track);
         } else parsed.push(track);
       }
-      for (const [period, curves] of global)
-        mixer.clipAction(new T.AnimationClip('loop' + period, period, curves)).play();
       actions[id] = mixer.clipAction(new T.AnimationClip(id, length, parsed));
     }
+    for (const [period, curves] of global)
+      mixer.clipAction(new T.AnimationClip('loop' + period, period, [...curves.values()])).play();
     let current;
     function play(id, once = false, reverse = false, rate = 1) {
       const next = actions[id] ?? actions[0];
@@ -427,11 +475,13 @@ export function assetPack(scene, d, buf, maps, sharedGeometry = null, common = n
     }
     if (!cast && actions[0]) {
       play(0);
-      mixer.update(0.3 + Math.random());
+      // Paired raid attachments share the same initial animation phase.
+      mixer.update(kind === 'tier' ? 0 : 0.3 + Math.random());
     }
     const self = {
       mesh,
       bodyKey: obj.bodyKey,
+      bodyAtlas,
       // Copy the actual character (including custom skin) without creating
       // every equippable weapon or sharing the player's material state.
       previewBody:
@@ -462,6 +512,7 @@ export function assetPack(scene, d, buf, maps, sharedGeometry = null, common = n
       weaponHand: bones[obj.sockets?.[1]],
       kind,
       duration: (id) => actions[id]?.getClip().duration || 0,
+      soundModel: obj.soundModel,
       mountInfo: obj.mountInfo,
       seat: obj.seat === undefined ? null : bones[obj.seat],
       billboards: obj.billboards,
@@ -524,7 +575,21 @@ export function instanceCuller(mesh) {
 }
 const parentQ = new T.Quaternion(),
   face = new T.Quaternion().setFromEuler(new T.Euler(Math.PI / 2, 0, Math.PI / 2, 'YXZ'));
-export function animateRig(rig, dt, cam) {
+export function animateRig(rig, dt, cam, wearer = null) {
+  if (wearer?.actions && rig.actions[0] && (rig.actions[160] || rig.actions[161])) {
+    const pose = wearer.animation;
+    const drawing = wearer.drawDuration || pose === 29 || pose === 48;
+    const action = drawing ? 160 : pose === 46 || pose === 49 ? 161 : 0;
+    const id = rig.actions[action] ? action : 0;
+    const time = wearer.actions[pose]?.time ?? 0;
+    // Hold the end of the draw, and play one release per shot. Repeated
+    // attacks can wrap the same character clip without a change of pose ID.
+    if (rig.animation !== id || (id && time < rig.wearerTime)) {
+      const rate = id === 160 && wearer.drawDuration ? rig.duration(id) / wearer.drawDuration : 1;
+      rig.play(id, id !== 0, false, rate);
+    }
+    rig.wearerTime = time;
+  }
   rig.mixer.update(dt);
   for (const i of rig.billboards) {
     const b = rig.bones[i];

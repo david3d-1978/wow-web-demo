@@ -1,3 +1,5 @@
+import { soundProps } from '/engine/animation/spatial.js';
+import { collisions } from '/engine/rendering/collisions.js';
 import { dressParts } from '/engine/rendering/raid-sets.js';
 import * as T from '/three/three.module.js';
 import { localLights } from '/engine/rendering/materials.js';
@@ -20,118 +22,6 @@ import {
 export { assetPack, placement, landscape, instanceCuller };
 const V = T.Vector3;
 export const mapPoint = (p) => [(west - p.y) * 0.96, (north - p.x) * 0.96];
-
-function collisions(stream) {
-  const { height } = stream;
-  const cells = new Map(),
-    ray = new T.Raycaster(),
-    down = new V(0, 0, -1);
-  function add(mesh, index) {
-    mesh.updateMatrixWorld();
-    const box = new T.Box3().setFromObject(mesh);
-    // Most airborne probes pass well above the scenery in these cells.
-    mesh.userData.low = box.min.z;
-    mesh.userData.high = box.max.z;
-    for (let x = Math.floor(box.min.x / 12); x <= box.max.x / 12; x++)
-      for (let y = Math.floor(box.min.y / 12); y <= box.max.y / 12; y++) {
-        const key = x + ',' + y;
-        if (!cells.has(key)) cells.set(key, new Set());
-        cells.get(key).add(mesh);
-        index.push([key, mesh]);
-      }
-  }
-  function innAt(p) {
-    const cell = cells.get(Math.floor(p.x / 12) + ',' + Math.floor(p.y / 12));
-    if (!cell) return false;
-    for (const m of cell) {
-      if (!m.userData.inn || m.userData.high < p.z - 1.6 || m.userData.low > p.z + 0.55) continue;
-      ray.set(new V(p.x, p.y, p.z + 0.55), down);
-      ray.far = 2.15;
-      if (ray.intersectObject(m, false).length) return true;
-    }
-    return false;
-  }
-  function hit(p, v, distance) {
-    ray.set(p, v);
-    ray.far = distance;
-    const list = new Set();
-    const end = p.z + v.z * distance,
-      lo = Math.min(p.z, end),
-      hi = Math.max(p.z, end);
-    for (let i = 0, n = Math.ceil(distance / 4); i <= n; i++) {
-      const a = (distance * i) / n;
-      const key = Math.floor((p.x + v.x * a) / 12) + ',' + Math.floor((p.y + v.y * a) / 12);
-      for (const m of cells.get(key) || []) if (m.userData.high >= lo && m.userData.low <= hi) list.add(m);
-    }
-    return ray.intersectObjects([...list], false)[0];
-  }
-  // Probe the occupied storey, not the footprint of the whole WMO. A hill
-  // can have several galleries beneath it, with open sky above the summit.
-  const up = new V(0, 0, 1);
-  function shelter(p) {
-    const floor = hit(new V(p.x, p.y, p.z + 0.55), down, 2.3)?.object.userData;
-    const roof = hit(new V(p.x, p.y, p.z + 1.25), up, 45)?.object.userData;
-    const buried = p.z < height(p.x, p.y) - 1 && !height.cut(p.x, p.y);
-    const cave = !!((floor?.cave || roof?.cave) && (buried || roof?.cave || floor?.indoor));
-    return { cave, covered: cave || !!roof?.building || !!floor?.indoor };
-  }
-  function floor(x, y, z) {
-    if (stream.instance && x > 4000) {
-      const ground = hit(new V(x, y, z + 0.62), down, 5);
-      return ground?.point.z ?? -55;
-    }
-    const ground = height(x, y);
-    const hole = height.cut(x, y);
-    const tunnel = underMoonbrook(x, y, z) || belowCave(x, y, z, ground);
-    const top = hit(new V(x, y, z + (tunnel ? 0.62 : 0.52)), down, hole || tunnel ? 12 : 3);
-    if ((hole || tunnel) && top) return top.point.z;
-    return Math.max(ground, top?.point.z ?? -Infinity);
-  }
-  function underMoonbrook(x, y, z) {
-    return x < -1613 && x > -1905 && y > 1390 && y < 1655 && (height.cut(x, y) || z < height(x, y) - 0.45);
-  }
-  function belowCave(x, y, z, ground) {
-    if (z >= ground - 0.45) return false;
-    const cell = cells.get(Math.floor(x / 12) + ',' + Math.floor(y / 12));
-    if (cell)
-      for (const m of cell) {
-        if (m.userData.cave && m.userData.low < z + 1 && m.userData.high > z - 2) return true;
-      }
-    return false;
-  }
-  function move(p, dx, dy) {
-    const x = p.x + dx,
-      y = p.y + dy;
-    const inside = stream.instance && x > 4000;
-    if (!inside && !stream.at(x, y)) return false;
-    const indoor = inside || underMoonbrook(p.x, p.y, p.z) || belowCave(p.x, p.y, p.z, height(p.x, p.y));
-    const v = new V(dx, dy, 0),
-      d = v.length();
-    if (!d) return false;
-    const next = floor(x, y, p.z);
-    if (
-      hit(new V(p.x, p.y, p.z + 0.72), v.normalize(), d + (indoor ? 0.2 : 0.33)) ||
-      next > p.z + (indoor ? 0.62 : 0.5) ||
-      (indoor && p.z - next > 3.5)
-    )
-      return false;
-    p.x = x;
-    p.y = y;
-    return true;
-  }
-  function register(colliders) {
-    const index = [];
-    for (const mesh of colliders) add(mesh, index);
-    return () => {
-      for (const [key, mesh] of index) {
-        const cell = cells.get(key);
-        cell.delete(mesh);
-        if (!cell.size) cells.delete(key);
-      }
-    };
-  }
-  return { register, hit, floor, move, height, stream, innAt, shelter };
-}
 
 export async function loadWorld(scene, progress, renderer, camera) {
   const [d, buf] = await Promise.all([
@@ -219,6 +109,7 @@ export async function loadWorld(scene, progress, renderer, camera) {
         Object.assign(mesh.userData, {
           building: true,
           inn: group.inn,
+          audioRoom: group.audioRoom,
           indoor: group.indoor,
           cave: group.cave,
         });
@@ -236,6 +127,7 @@ export async function loadWorld(scene, progress, renderer, camera) {
             matrix = placement(loc);
           mesh.applyMatrix4(matrix);
           mesh.matrixAutoUpdate = false;
+          mesh.userData.airCaster = m.some((mat) => !mat.transparent);
           mesh.castShadow = mesh.receiveShadow = true;
           scene.add(mesh);
           if (group.collision) {
@@ -248,6 +140,7 @@ export async function loadWorld(scene, progress, renderer, camera) {
         }
       }
     }
+    tile.soundProps=soundProps(d.props,placement);
     for (const [id, obj] of Object.entries(d.props)) {
       if (performance.now() - slice > 6) await pause();
       const mesh =
@@ -410,12 +303,23 @@ export async function loadWorld(scene, progress, renderer, camera) {
       (human.role === 'mage' ? tier < 5 : human.role === 'warrior' && tier === 1);
     return dressParts(root, data, pack, lease, avatar, signal, open);
   };
+  world.openResident = async (key, signal) => {
+    const bytes = await request('/data/' + key + '.bin', 'arrayBuffer', signal);
+    if (!bytes.byteLength) return null;
+    const size = new DataView(bytes).getUint32(0, true);
+    const data = JSON.parse(new TextDecoder().decode(new Uint8Array(bytes, 4, size)));
+    if (data.textures.includes('neutral')) return null;
+    return populationPack(data, bytes.slice(4 + size), signal, true);
+  };
   world.openPopulation = async (region, signal) => {
     const [data, buffer] = await Promise.all([
       request('/data/' + region + '.json', 'json', signal),
       request('/data/' + region + '.bin', 'arrayBuffer', signal),
     ]);
-    const lease = await pool.acquire(data.textures, undefined, signal);
+    return populationPack(data, buffer, signal, false);
+  };
+  async function populationPack(data, buffer, signal, compact) {
+    const lease = await pool.acquire(data.textures, undefined, signal, compact);
     if (signal?.aborted) {
       lease.release();
       signal.throwIfAborted();
@@ -423,17 +327,22 @@ export async function loadWorld(scene, progress, renderer, camera) {
     const geometry = new Map();
     const pack = assetPack(scene, data, buffer, lease.maps, geometry);
     return {
-      sounds: Object.fromEntries(Object.entries(data.sounds).map(([name, ref]) => [name, pack.bytes(ref)])),
-      actor: (kind) => pack.createRig(data.actors[kind], kind),
+      sounds: Object.fromEntries(
+        Object.entries(data.sounds ?? {}).map(([name, ref]) => [name, pack.bytes(ref)]),
+      ),
+      actor: (kind) => pack.createRig(data.actor ?? data.actors[kind], kind),
       dispose() {
         for (const [g] of geometry.values()) g.dispose();
         for (const m of pack.materials.values()) m.dispose();
         lease.release();
       },
     };
-  };
+  }
   world.equipment = d.equipment;
   world.atlas = d.atlas;
+  world.hasResidents = d.worldIndex;
+  world.soundIDs = d.soundIDs;
+  world.ambientIDs=d.ambientIDs;
   world.airways = d.airways;
   world.audio = Object.fromEntries(Object.entries(d.sounds).map(([name, ref]) => [name, bytes(ref)]));
   function createCasts(definitions, createRig, bursts) {

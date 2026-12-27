@@ -1,14 +1,28 @@
+import { airMaterial } from './air.js';
 import * as T from '/three/three.module.js';
+import { wmoMaterial, scrollWmo } from './wmo-layers.js';
 import { layeredMaterial } from './m2-layers.js';
 
 // Shared by streamed WMO batches. No material churn at dusk.
 export const darkness = { value: 0 };
 
+// Short particle ramps are common. Baked UV and color tracks can have
+// hundreds of keys, so narrow those to a small interval before scanning.
+export function keyIndex(keys, t) {
+  let i = 0, end = keys.length;
+  while (end - i > 12) {
+    const mid = (i + end) >>> 1;
+    if (keys[mid][0] <= t) i = mid;
+    else end = mid;
+  }
+  while (i + 1 < end && keys[i + 1][0] <= t) i++;
+  return i;
+}
+
 // Track keys store time followed by one or more components.
 export function sample(keys, t, c = 1, fallback = 1, step = false) {
   if (!keys?.length) return fallback;
-  let i = 0;
-  while (i + 1 < keys.length && keys[i + 1][0] <= t) i++;
+  const i = keyIndex(keys, t);
   const a = keys[i],
     b = keys[i + 1];
   if (!b || step || t <= a[0]) return a[c];
@@ -65,7 +79,10 @@ export function material(maps, tex, mode, fx, ambient, cast) {
     // between the indoor lighting and outdoor sky / shadowed sun.
     mat.customProgramCacheKey = () => 'wmo-light';
     mat.onBeforeCompile = (s) => {
-      s.uniforms.indoorAmbient = { value: new T.Vector3(...ambient) };
+      const color = (i) => new T.Vector3().fromArray(ambient, ambient.length === 9 ? i * 3 : 0);
+      s.uniforms.indoorAmbient = { value: color(0) };
+      s.uniforms.indoorHorizon = { value: color(1) };
+      s.uniforms.indoorGround = { value: color(2) };
       s.vertexShader =
         'attribute vec4 baked; varying vec4 vBaked;\n' +
         s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvBaked=baked;');
@@ -74,11 +91,13 @@ export function material(maps, tex, mode, fx, ambient, cast) {
         'getDirectionalLightInfo( directionalLight, directLight ); directLight.color *= vBaked.a;',
       );
       s.fragmentShader =
-        'varying vec4 vBaked; uniform vec3 indoorAmbient;\n' +
+        'varying vec4 vBaked; uniform vec3 indoorAmbient, indoorHorizon, indoorGround;\n' +
         s.fragmentShader.replace('#include <lights_fragment_begin>', lightChunk).replace(
           '#include <opaque_fragment>',
           `
-          vec3 inside = diffuseColor.rgb * (indoorAmbient + vBaked.rgb * 1.85);
+          float up = inverseTransformDirection(normal, viewMatrix).z;
+          vec3 roomLight = mix(indoorHorizon, up > 0.0 ? indoorAmbient : indoorGround, abs(up));
+          vec3 inside = diffuseColor.rgb * (roomLight + vBaked.rgb * 1.85);
           outgoingLight = reflectedLight.directDiffuse + mix(inside,reflectedLight.indirectDiffuse+diffuseColor.rgb*vBaked.rgb,vBaked.a);
           #include <opaque_fragment>`,
         );
@@ -120,6 +139,7 @@ export function material(maps, tex, mode, fx, ambient, cast) {
         );
     };
   }
+  if (fx.wmo !== undefined) wmoMaterial(mat, maps, fx, !!ambient);
   if (fx.layer !== undefined) {
     const compile = mat.onBeforeCompile;
     mat.customProgramCacheKey = () => (ambient ? 'wmo-light-layer' : 'wmo-layer');
@@ -141,7 +161,9 @@ export function material(maps, tex, mode, fx, ambient, cast) {
         );
     };
   }
+  if (fx.wmoScroll) scrollWmo(mat, fx);
   if (fx.window) {
+    mat.userData.window = true;
     const compile = mat.onBeforeCompile,
       key = mat.customProgramCacheKey();
     mat.customProgramCacheKey = () => key + '-glass';
@@ -158,9 +180,10 @@ export function material(maps, tex, mode, fx, ambient, cast) {
         );
     };
   }
-  const layers = [fx.env, fx.overlay, fx.glow, fx.mask, fx.layer].filter((id) => id !== undefined);
+  const layers = [fx.env, fx.overlay, fx.glow, fx.mask, fx.layer, fx.coverage, fx.detail, fx.reflection, fx.modulation, ...(fx.depthLayers ?? []),
+    ...(fx.surfaces ?? []), ...(fx.heights ?? [])].filter((id) => id != null);
   if (layers.length) mat.userData.layers = layers.map((id) => maps[id]);
-  return mat;
+  return airMaterial(mat);
 }
 
 // Local flame / glass centers in the client M2 coordinate system.
@@ -173,6 +196,8 @@ const fixtures = {
   198327: [0, 0, 0.44],
   198328: [0, 0, 0.44],
   198292: [0, 0, -0.45],
+  197440: [0, 0, 1.05],
+  197436: [0.01, -0.26, 0.43],
   197437: [0.04, -0.08, 0.68],
   199815: [0, 0, 2.12],
   199820: [0, 0, 2],
@@ -180,7 +205,7 @@ const fixtures = {
 };
 
 // Distant fixtures keep their halos even outside the point-light pool.
-function lampHalos(scene) {
+function lampHalos(scene, shade) {
   const positions = new T.BufferAttribute(new Float32Array(128 * 3), 3).setUsage(T.DynamicDrawUsage);
   const g = new T.BufferGeometry();
   g.setAttribute('position', positions);
@@ -190,7 +215,7 @@ function lampHalos(scene) {
       transparent: true,
       depthWrite: false,
       blending: T.AdditiveBlending,
-      uniforms: { night: darkness },
+      uniforms: { night: shade },
       vertexShader: `
       varying float falloff;
       void main(){
@@ -212,7 +237,7 @@ function lampHalos(scene) {
   scene.add(points);
   return (near) => {
     let n = 0;
-    if (darkness.value > 0.02)
+    if (shade.value > 0.02)
       for (const s of near) {
         if (!s.fixture) continue;
         s.position.toArray(positions.array, n++ * 3);
@@ -228,8 +253,8 @@ function lampHalos(scene) {
 
 // Keep a fixed light count so walking between buildings never recompiles
 // all shaders. The tavern has no MOLT lights: use the actual fire locations.
-export function localLights(scene, sources = []) {
-  const halos = scene && lampHalos(scene),
+export function localLights(scene, sources = [], shade = darkness) {
+  const halos = scene && lampHalos(scene, shade),
     near = [];
   const pool = Array.from({ length: scene ? 4 : 0 }, () => {
     const light = new T.PointLight(0xffb462, 0, 7, 2);
@@ -265,6 +290,8 @@ export function localLights(scene, sources = []) {
       const large = id === '190890';
       add(matrix, center.toArray(), 0xffb363, large ? 14 : 4.5, large ? 9 : 5.8, true);
     }
+    if (['199806', '199807', '199808', '199401'].includes(id) && obj.emitters?.length)
+      add(matrix, obj.emitters[0].position, 0xffb363, 2.2, 4, true);
     if (id === '198291') add(matrix, [0, 0, 0.53], 0xffc373, 6, 6, true);
   }
   function update(cam, clock) {
@@ -272,7 +299,7 @@ export function localLights(scene, sources = []) {
     for (const src of sources) {
       if (src.bone) src.position.copy(src.offset).applyMatrix4(src.bone.matrixWorld);
       src.d = src.position.distanceToSquared(cam.position);
-      if (src.d < 400 || (src.fixture && darkness.value > 0.02 && src.d < 10000)) near.push(src);
+      if (src.d < 400 || (src.fixture && shade.value > 0.02 && src.d < 10000)) near.push(src);
     }
     near.sort((a, b) => a.d - b.d);
     halos?.(near);
@@ -300,7 +327,7 @@ export function localLights(scene, sources = []) {
         s.intensity *
         pulse *
         Math.min(1, (400 - s.d) / 140) *
-        (s.fixture ? 0.12 + 1.8 * darkness.value : 1 + 0.55 * darkness.value);
+        (s.fixture ? 0.12 + 1.8 * shade.value : 1 + 0.55 * shade.value);
     });
   }
   return { add, doodad, update, pool, sources };

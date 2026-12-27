@@ -68,7 +68,7 @@ def races():
             )
 
 
-def item_names(position=None):
+def item_names(position=None, *, wanted=None, quality=False):
     # ItemSparse uses variable-length records. The first five fields are
     # null-terminated strings (description, three variants, display name).
     data = read_pos(
@@ -87,18 +87,36 @@ def item_names(position=None):
         if size != count * 4 or n != count or offsets + n * 6 > len(data):
             raise ValueError("Invalid ItemSparse section")
         originals = {}
+        copies = struct.iter_unpack("<II", memoryview(data)[ids + size : offsets])
+        if wanted is not None:
+            copies = [(new, old) for new, old in copies if new in wanted]
+            needed = wanted.union(old for _, old in copies)
         for i in range(count):
             item = struct.unpack_from("<I", data, ids + 4 * i)[0]
+            if wanted is not None and item not in needed:
+                continue
             pos, length = struct.unpack_from("<IH", data, offsets + 6 * i)
             if not start <= pos < pos + length <= ids:
                 continue
             parts = data[pos : pos + length].split(b"\0", 5)
             if len(parts) == 6:
                 name = parts[4].decode("utf8").strip()
-                if valid_name(name):
-                    originals[item] = name
-                    yield item, name
-        for new, old in struct.iter_unpack("<II", data[ids + size : offsets]):
+                # WDC5 layout 6FCC3191: five variable strings replace 20
+                # bytes of offsets. OverallQualityID is at bit 2560 in
+                # the fixed layout. Record padding makes negative offsets unsafe.
+                if quality or valid_name(name):
+                    if quality:
+                        tail = parts[5]
+                        value = (
+                            name if valid_name(name) else "",
+                            tail[300] if len(tail) > 300 else -1,
+                        )
+                    else:
+                        value = name
+                    originals[item] = value
+                    if wanted is None or item in wanted:
+                        yield item, value
+        for new, old in copies:
             if old in originals:
                 yield new, originals[old]
 

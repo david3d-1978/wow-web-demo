@@ -104,7 +104,7 @@ export function createFlights({ world, human, combat, equipment, mounts, cancel,
     $('flightRoutes').hidden = npc.job.flight !== 2;
     choose(routes[npc.job.flight]);
     panel.hidden = false;
-    audio.play(npc.job.voice ?? 'townsman');
+    world.spatial?.cue(npc,'greet',npc.job.voice ?? 'townsman');
   }
   for (const tab of $('flightRoutes').children)
     tab.onclick = () => {

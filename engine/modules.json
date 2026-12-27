@@ -1,10 +1,26 @@
 [
   "engine/animation/effects.js",
+  "engine/animation/riding.js",
+  "engine/animation/mount-audio.js",
+  "engine/animation/spatial.js",
+  "engine/animation/acoustics.js",
+  "engine/animation/world-music.js",
+  "engine/animation/piloting.js",
+  "engine/rendering/collisions.js",
+  "engine/rendering/population.js",
   "engine/animation/model-effects.js",
   "engine/rendering/horizon.js",
+  "engine/rendering/glow.js",
+  "engine/rendering/region.js",
+  "engine/rendering/air.js",
+  "engine/rendering/volume.js",
+  "engine/rendering/daylight.js",
+  "engine/rendering/transitions.js",
+  "engine/rendering/sky.js",
   "engine/rendering/m2-layers.js",
   "engine/rendering/materials.js",
   "engine/rendering/raid-sets.js",
   "engine/rendering/renderer.js",
-  "engine/rendering/stream.js"
+  "engine/rendering/stream.js",
+  "engine/rendering/wmo-layers.js"
 ]

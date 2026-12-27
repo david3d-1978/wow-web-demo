@@ -7,25 +7,20 @@ const gryphonFlight = [229, 234, 321, 322];
 
 // The actor origin is at the gryphon's feet, as for a walking mount.
 // Navigation is independent of the fixed, paid TaxiPath controller.
-export function piloting({ human, world, combat, notice }) {
+export function piloting({ human, world, audio, notice, hud, status }) {
   const body = human.mesh,
-    p = body.position,
-    audio = combat.audio;
+    p = body.position;
   const velocity = new V(),
     forecast = new V(),
     ray = new V(),
     dir = new V(),
     offset = new V();
-  const hud = document.getElementById('freeFlight'),
-    status = document.getElementById('streamStatus');
   let landing = false,
     takeoff = 0,
     lift = 0,
     roll = 0,
     tilt = 0,
-    previousYaw = 0,
-    flap = 0,
-    beat = 0;
+    previousYaw = 0;
   function reset() {
     human.airborne = false;
     landing = false;
@@ -33,8 +28,8 @@ export function piloting({ human, world, combat, notice }) {
     velocity.setScalar(0);
     body.rotation.set(0, 0, body.rotation.z, 'XYZ');
     human.shadow.visible = true;
-    hud.hidden = true;
-    status.hidden = true;
+    if (hud) hud.hidden = true;
+    if (status) status.hidden = true;
   }
   function start() {
     if (human.airborne) return false;
@@ -46,12 +41,12 @@ export function piloting({ human, world, combat, notice }) {
     human.airborne = true;
     landing = false;
     previousYaw = body.rotation.z;
-    flap = roll = tilt = 0;
+    roll = tilt = 0;
     lift = 0.38;
     takeoff = human.mount.actions?.takeoff != null ? -1 : 0;
     human.shadow.visible = false;
-    hud.hidden = false;
-    audio.play('takeoff', 0.65);
+    if (hud) hud.hidden = false;
+    audio?.play('takeoff', 0.65);
     return true;
   }
   function descend() {
@@ -66,8 +61,10 @@ export function piloting({ human, world, combat, notice }) {
       dir.set(dx / length, dy / length, 0);
       offset.set(x, y, p.z);
       if (!world.stream.ready(offset, 48)) {
-        status.textContent = world.stream.at(x, y) ? '正在加载前方地形…' : world.stream.missing(x, y);
-        status.hidden = false;
+        if (status) {
+          status.textContent = world.stream.at(x, y) ? '正在加载前方地形…' : world.stream.missing(x, y);
+          status.hidden = false;
+        }
         x = p.x;
         y = p.y;
       } else if (
@@ -107,11 +104,11 @@ export function piloting({ human, world, combat, notice }) {
     if (dz < 0 && p.z <= ground + 0.02) {
       p.z = ground;
       reset();
-      audio.play('gryphon', 0.6);
+      audio?.play('land', 0.6);
     }
   }
   function move(dt, yaw, forward, side, climb, pitch) {
-    status.hidden = true;
+    if (status) status.hidden = true;
     if (climb > 0) landing = false;
     if (lift > 0) {
       climb = 1;
@@ -142,6 +139,7 @@ export function piloting({ human, world, combat, notice }) {
       blend;
     tilt += (-velocity.z * 0.017 - tilt) * blend;
     body.rotation.set(roll, tilt, yaw, 'ZYX');
+    if (!hud) return;
     const height = Math.max(0, Math.round(p.z - world.height(p.x, p.y)));
     const title =
       (landing
@@ -178,11 +176,6 @@ export function piloting({ human, world, combat, notice }) {
     );
     takeoff = Math.max(0, takeoff - dt);
     rig.mixer.update(dt);
-    flap -= dt;
-    if (flap <= 0) {
-      audio.play(++beat % 2 ? 'flap1' : 'flap2', 0.19);
-      flap = rig.duration(rig.animation) / 2;
-    }
   }
   function predict() {
     if (!human.airborne) return null;

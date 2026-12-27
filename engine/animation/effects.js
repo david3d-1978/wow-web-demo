@@ -10,6 +10,7 @@ export function batch(scene, texture, e, capacity, maps) {
   const g = new T.InstancedBufferGeometry().copy(new T.PlaneGeometry(2, 2));
   const attributes = { center: 3, tint: 4, params: 4, trail: 4 };
   if (e.layers) attributes.scroll = 4;
+  if (e.plane) attributes.planeX = attributes.planeY = 3;
   attributes.cutoff = 1;
   for (const [key, n] of Object.entries(attributes))
     g.setAttribute(
@@ -18,7 +19,12 @@ export function batch(scene, texture, e, capacity, maps) {
     );
   const mat = new T.ShaderMaterial({
     uniforms: { sheet: { value: texture }, grid: { value: new T.Vector2(e.grid[1], e.grid[0]) } },
-    defines: e.layers ? { MULTI: 1, THIRD_RGB: Number(e.thirdRGB) } : {},
+    defines: {
+      ...(e.layers ? { MULTI: 1, THIRD_RGB: Number(e.thirdRGB) } : {}),
+      ...(e.plane ? { PLANE_PARTICLE: 1 } : {}),
+    },
+    side: e.plane ? T.DoubleSide : T.FrontSide,
+    forceSinglePass: true,
     depthWrite: e.blend <= 1,
     transparent: true,
     ...blending(e.blend),
@@ -26,6 +32,9 @@ export function batch(scene, texture, e, capacity, maps) {
     attribute vec3 center;attribute vec4 trail,tint,params;
     varying vec2 tex;varying vec4 rgba;uniform vec2 grid;
     attribute float cutoff; varying float alphaTest;
+    #ifdef PLANE_PARTICLE
+    attribute vec3 planeX,planeY;
+    #endif
     #ifdef MULTI
     attribute vec4 scroll;
     uniform vec2 repeatUV;
@@ -42,7 +51,18 @@ export function batch(scene, texture, e, capacity, maps) {
        vec2 axis=normalize(tail.xy)*params.xy;
        p.xy+=vec2(axis.y,-axis.x)*position.y;
      }else if(trail.w>0.5) p.xy+=position.xy*params.xy*.05;
-     else p.xy+=mat2(c,s,-s,c)*(position.xy*params.xy);
+     #ifdef PLANE_PARTICLE
+     else {
+       vec2 q=mat2(c,s,-s,c)*(position.xy*params.xy);
+       p.xyz+=mat3(viewMatrix)*(planeX*q.x+planeY*q.y);
+     }
+     #else
+     else if(trail.w<-.5 && dot(tail.xy,tail.xy)>1.e-12){
+       vec3 axis=normalize(tail);
+       p.xyz-=axis*position.x*params.x;
+       p.xy+=vec2(axis.y,-axis.x)*position.y*params.y;
+     }else p.xy+=mat2(c,s,-s,c)*(position.xy*params.xy);
+     #endif
      tex=(vec2(uv.x,1.-uv.y)+vec2(mod(params.w,grid.x),floor(params.w/grid.x)))/grid;
      #ifdef MULTI
      layerUV=vec2(uv.x,1.-uv.y).xyxy*repeatUV.xxyy+scroll;

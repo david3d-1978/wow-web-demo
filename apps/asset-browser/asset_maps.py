@@ -144,7 +144,7 @@ def texture_batch(keys, cached, image, size):
     """A length-prefixed WebP stream, one zero length per missing texture."""
     keys = keys.split(",")
     if len(keys) > 32 or any(
-        not re.fullmatch(r"(?:(?:opaque|mask)-)?[0-9]{1,10}", k) for k in keys
+        k != "neutral" and not re.fullmatch(r"(?:(?:opaque|mask)-)?[0-9]{1,10}", k) for k in keys
     ):
         raise ValueError("贴图批次无效")
     out = bytearray()

@@ -161,11 +161,15 @@ def _items():
     textures = set()
     records = {}
     layers = defaultdict(list)
-    for display, m1, m2, t1, t2, k1, k2 in rows(
-        1266429, 0x9F3AB8A9, {10: (4, 2), 11: (4, 2), 12: (4, 2)}
+    styles = {}
+    for display, override, color, m1, m2, t1, t2, k1, k2, *groups in rows(
+        1266429,
+        0x9F3AB8A9,
+        {0: (3, 0), 2: (3, 0), 10: (4, 2), 11: (4, 2), 12: (4, 2), 14: (4, 6)},
     ):
         if display in displays:
             records[display] = ((m1, t1, k1), (m2, t2, k2))
+            styles[display] = (override, color, groups)
             models.update((m1, m2))
             textures.update((t1, t2))
     for _, region, resource, display in rows(
@@ -215,7 +219,7 @@ def _items():
             skins[tf.pop(file)].append((file, sex, race, 3))
     for file, res in tf.items():
         skins[res].append((file, 2, 0, 3))
-    return outfits, records, layers, extra, components, skins
+    return outfits, records, layers, extra, components, skins, styles
 
 
 @lru_cache(maxsize=1)
@@ -223,12 +227,43 @@ def icons():
     return {icon for outfit in _items()[0].values() for _, _, _, icon in outfit if icon}
 
 
-def resolve(key, body):
+# ItemDisplayInfo.AttachmentGeosetGroup indices depend on the inventory
+# slot. Shared fitted armor may receive selections from several items.
+_FITTED = {
+    1: (27, 21),
+    3: (26,),
+    5: (8, 10, 13, 22, 28),
+    20: (8, 10, 13, 22, 28),
+    6: (18,),
+    7: (11, 9, 13),
+    8: (5, 20),
+    10: (4, 23),
+    16: (15,),
+}
+_ATTACHED = {11: 27, 5: 26, 6: 26, 53: 18}
+
+
+@lru_cache(maxsize=1)
+def _palettes():
+    wanted = {color for _, color, _ in _items()[-1].values() if color}
+    try:
+        return {
+            key: tuple(colors)
+            for key, *colors in rows(
+                1284820, 0xD58506F1, {0: (4, 3), 1: (4, 3), 2: (4, 3)}
+            )
+            if key in wanted
+        }
+    except (KeyError, ValueError, OSError, NotImplementedError, struct.error):
+        return {}
+
+
+def resolve(key, body, options=None):
     if key not in sets() or body not in p.LOOKS:
         raise ValueError("无效的套装或体型")
     race = RACES[body.removesuffix("Female").removesuffix("Male")]
     sex = int(body.endswith("Female"))
-    outfits, records, layers, extra, components, skins = _items()
+    outfits, records, layers, extra, components, skins, styles = _items()
 
     def choose(group, side=3):
         return max(
@@ -239,6 +274,17 @@ def resolve(key, body):
             ),
             default=(0, 0, 0, None),
         )[-1]
+
+    def alternate_layer(item, slot, region):
+        for other, members2 in outfits.items():
+            if sets()[other]["tier"] != sets()[key]["tier"]:
+                continue
+            for slot2, item2, display2, _ in members2:
+                if item2 != item or slot2 != slot:
+                    continue
+                for region2, res2 in layers.get(display2, ()):
+                    if region2 == region and (file := choose(skins.get(res2, ()))):
+                        yield sets()[other]["variant"] != "普通", other, file
 
     pieces = []
     missing = []
@@ -271,6 +317,13 @@ def resolve(key, body):
             # The UV rectangle is shared, unlike a fitted mesh.
             if not fid and len(group) == 1 and group[0][2] == 0:
                 fid = group[0][0]
+            # Some public texture resources have no TextureFileData row.
+            # Restrict substitutions to the same item, tier and atlas region.
+            if not fid and not group:
+                match = min(alternate_layer(item, slot, region), default=None)
+                if match:
+                    _, other, fid = match
+                    pieces[-1].setdefault("fallback", []).append([region, other, fid])
             if fid:
                 paint.append((region, slot, fid))
             else:
@@ -293,6 +346,19 @@ def resolve(key, body):
                 if model in fitted
                 else {1: 11, 3: 6 - side, 6: 53, 16: 12}.get(slot, -1)
             )
+            if options is not None:
+                opt = options.setdefault((fid, attach), {"variants": {}})
+                override, color, groups = styles[display]
+                variants = opt["variants"]
+                if attach == -1:
+                    opt["body_atlas"] = True
+                    for group, value in zip(_FITTED.get(slot, ()), groups):
+                        if value < 99:
+                            variants[group] = max(variants.get(group, 1), value + 1)
+                elif attach in _ATTACHED and override < 99:
+                    variants[_ATTACHED[attach]] = override + 1
+                if color:
+                    opt["particle_colors"] = _palettes().get(color)
             # Several items can reference the very same body mesh. One may
             # supply the glow and mask slots which another leaves unresolved.
             unresolved.extend(
@@ -363,22 +429,28 @@ def _fit_skin(m, lookup, bones):
     return skin
 
 
+def component(fid, slot, skins, body, options, source):
+    model = p.model(fid, skins, equipment=True, model_parts=source, **options)
+    if not model["parts"]:
+        raise ValueError("empty model")
+    if slot == -1:
+        _, lookup, bones = _body(body)
+        model["skin"] = p.pack(_fit_skin(source["MD21"], lookup, bones), "B")
+    model["file"] = fid
+    return model
+
+
 def outfit(key, body):
-    pieces, models, paint, robe, cloak, missing = resolve(key, body)
+    options = {}
+    pieces, models, paint, robe, cloak, missing = resolve(key, body, options)
     if not pieces:
         raise ValueError("套装没有可用部件")
-    sockets, lookup, bones = _body(body)
+    sockets = _body(body)[0]
     parts = []
     for (fid, slot), skins in models.items():
         try:
-            model = p.model(fid, skins, equipment=True)
-            if not model["parts"]:
-                raise ValueError("empty model")
-            if slot == -1:
-                m = dict(chunks(read(fid), False))["MD21"]
-                model["skin"] = p.pack(_fit_skin(m, lookup, bones), "B")
-                model.pop("bones", None)
-            model["file"] = fid
+            source = dict(chunks(read(fid), False))
+            model = component(fid, slot, skins, body, options[fid, slot], source)
             parts.append([slot, model])
         except (
             KeyError,

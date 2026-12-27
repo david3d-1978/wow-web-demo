@@ -1,0 +1,196 @@
+#travelBar,
+#travelPicker {
+  position: absolute;
+  bottom: 42px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: #101822f2;
+  color: #e9f1f9;
+  border: 1px solid #465663;
+  border-radius: 12px;
+  padding: 6px;
+  font-size: 13px;
+  box-shadow: 0 5px 20px #0006;
+  z-index: 5;
+}
+#travelBar:not([hidden]),
+#travelModes:not([hidden]),
+#travelSlots:not([hidden]),
+#travelPicker > div:not(#travelList) {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+#travelBar[aria-busy='true']::before {
+  content: '';
+  width: 12px;
+  height: 12px;
+  border: 2px solid #406466;
+  border-top-color: #8aebd3;
+  border-radius: 50%;
+  animation: travel-load 0.65s linear infinite;
+}
+@keyframes travel-load {
+  to {
+    transform: rotate(360deg);
+  }
+}
+#travelBar {
+  max-width: 96%;
+  width: max-content;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+#travelBar button,
+#travelPicker button,
+#mapRide {
+  padding: 7px 9px;
+  white-space: nowrap;
+  border-radius: 6px;
+  color: #dbe7ed;
+  background: #253342;
+}
+#travelBar button:hover,
+#travelPicker button:hover,
+#travelBar button[aria-pressed='true'],
+#mapRide {
+  color: #8aebd3;
+  background: #21423e;
+}
+#mapRide {
+  font-size: 13px;
+  border: 1px solid #437367;
+}
+#travelSlots button {
+  position: relative;
+  width: 38px;
+  height: 38px;
+  padding: 1px;
+  justify-content: center;
+  border: 1px solid #526579;
+}
+#travelSlots button[aria-pressed='true'] {
+  border-color: #7cf4cd;
+  box-shadow: 0 0 6px #4bcca4;
+}
+#travelSlots img,
+#travelList img {
+  width: 100%;
+  height: 100%;
+  border-radius: 4px;
+}
+#travelSlots kbd {
+  position: absolute;
+  top: -3px;
+  left: 0;
+  font: bold 12px system-ui;
+  color: white;
+  text-shadow: 0 1px 3px #000;
+  background: #091426c9;
+  padding: 0 3px;
+  border-radius: 3px;
+}
+#travelPicker {
+  bottom: 108px;
+  max-height: calc(100% - 112px);
+  overflow: auto;
+  width: min(354px, 94%);
+  padding: 12px;
+  z-index: 7;
+}
+#travelPicker > div:not(#travelList) {
+  justify-content: space-between;
+}
+#travelPicker input,
+#travelPicker select {
+  border: 1px solid #415269;
+  background: #17222f;
+  padding: 7px;
+  border-radius: 5px;
+}
+#travelSearch {
+  flex: 1;
+}
+#travelList {
+  margin: 7px 0;
+  display: grid;
+  gap: 4px;
+}
+#travelList button {
+  width: 100%;
+  padding: 4px 7px;
+  display: flex;
+  gap: 9px;
+  text-align: left;
+  align-items: center;
+}
+#travelList img {
+  width: 30px;
+  height: 30px;
+}
+#travelList span {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#travelPicker small {
+  color: #9fc4c4;
+}
+#travelPicker > small {
+  display: block;
+  margin-top: 6px;
+}
+#travelPicker button:disabled {
+  opacity: 0.4;
+}
+#travelClose {
+  background: none !important;
+  font-size: 17px;
+}
+#stage.walking #walkBar {
+  bottom: 105px;
+}
+#stage:has(#selection:not([hidden])) #travelBar {
+  bottom: 96px;
+}
+#stage.onFoot #homeMap {
+  display: none;
+}
+body.travelClean #stage {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  background: #151f2b;
+}
+body.travelClean #stage > :not(#viewport):not(#travelPicker):not(#message) {
+  visibility: hidden;
+}
+@media (max-width: 1120px) {
+  #travelBar button:not([data-ride-key]) {
+    font-size: 12px;
+    padding: 6px;
+  }
+  #travelBar {
+    bottom: 36px;
+  }
+  #travelSlots button {
+    width: 31px;
+    height: 31px;
+  }
+  #travelPicker {
+    bottom: 126px;
+    max-height: calc(100% - 134px);
+  }
+}
+
+#stage.onFoot #tourPanel {
+  border: none;
+  padding-left: 0;
+}
+#stage.onFoot #decorStats {
+  display: none;
+}
+#rideSound[aria-pressed='false'] {
+  opacity: 0.6;
+  background: linear-gradient(135deg, #253342 47%, #f68 48% 52%, #253342 53%);
+}

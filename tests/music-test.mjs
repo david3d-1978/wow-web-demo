@@ -101,7 +101,7 @@ try {
   await page.evaluate(() => {
     demo.music.audio.playbackRate = 16;
   });
-  await wait(() => demo.music.audio.src.endsWith('music-53738.mp3') && demo.music.audio.currentTime > 0);
+  await wait(() => demo.music.audio.src.endsWith('music-53749.mp3') && demo.music.audio.currentTime > 0);
   await move(-25, 1, 2);
   await playing(forest);
   await move(480, 550, 42);
@@ -114,6 +114,7 @@ try {
   assert.equal(tracks.at(-1), 'music-53211.mp3');
   await move(595, 616, 42.91);
   await playing('inn');
+  assert.match(tracks.at(-1),/^music-537(48|49|5[0-3])[.]mp3$/);
   await move(480, 550, 42);
   await playing('stormwind');
   assert.equal(tracks.at(-1), 'music-53205.mp3');

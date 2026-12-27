@@ -16,9 +16,19 @@ from engine.assets import prepare as p
 def encode(data):
     return base64.b64encode(data).decode()
 actor=p.model(512303,{11:512368,12:512371,13:512374},flying=True)
-print(json.dumps(dict(actor=actor,blob=encode(p.blob),textures=[
+result=dict(actor=actor,blob=encode(p.blob),textures=[
     [str(k),encode(p.encode_texture(str(k),compact=True))] for k in p.textures
-]),separators=(",",":"),allow_nan=False))
+])
+from engine.assets.raid_sets import outfit
+result["shoulders"] = [m["emitters"][0] for slot,m in outfit(3738,"humanMale")["parts"] if slot in (5,6)]
+from engine.formats.creature_effects import refraction_only
+assert refraction_only(0x60920031) and not refraction_only(0x70920031)
+p.blob.clear()
+p.textures.clear()
+result["arcane"] = [m["emitters"] for slot,m in outfit(1490,"humanMale")["parts"] if slot in (5,6)]
+assert 1560542 not in p.textures
+assert {1624999,1625000,1625001}.issubset(p.textures)
+print(json.dumps(result,separators=(",",":"),allow_nan=False))
 `,
   ],
   { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, windowsHide: true },
@@ -29,6 +39,16 @@ assert.equal(data.actor.ribbons.length, 4);
 assert.equal(data.actor.emitters.length, 10);
 assert(data.actor.clips[229] && data.actor.secondUV);
 assert.deepEqual(data.actor.effectIssues, []);
+// T21 mythic uses a cyan distortion map plus a three-texture smoke emitter.
+assert.equal(data.arcane.length, 2);
+for (const side of data.arcane) {
+  assert.equal(side.length, 1);
+  assert.equal(side[0].layers.length, 2);
+  assert.deepEqual(side[0].grid, [2, 2]);
+}
+assert.equal(data.shoulders.length, 2);
+for (const e of data.shoulders)
+  assert.deepEqual(e.twinkle.map((v) => +v.toFixed(3)), [15, 1, 0.01, 0.02]);
 process.env.PORT = '0';
 const { server } = await import('../server.mjs');
 let browser;
@@ -46,7 +66,7 @@ try {
   });
   await page.goto('http://127.0.0.1:' + server.address().port + '/?test');
   await page.waitForFunction(() => window.demo && !demo.world.stream.loading, null, { timeout: 90000 });
-  const result = await page.evaluate(async ({ actor, blob, textures }) => {
+  const result = await page.evaluate(async ({ actor, blob, textures, shoulders }) => {
     const T = await import('/three/three.module.js');
     const { assetPack } = await import('/world.js');
     const { world, cam, scene, renderer, human } = demo;
@@ -59,8 +79,59 @@ try {
         return t;
       }),
     );
-    const { material } = await import('/engine/rendering/materials.js');
-    const { meshEffects } = await import('/engine/animation/model-effects.js');
+    const { material, sample } = await import('/engine/rendering/materials.js');
+    const keys = Array.from({ length: 501 }, (_, i) => [i, i * 2]);
+    for (const t of [-1, 0, 8, 60.5, 254.75, 499.5, 500, 501]) {
+      const clamped = Math.max(0, Math.min(500, t));
+      if (sample(keys, t) !== 2 * clamped || sample(keys, t, 1, 1, true) !== 2 * Math.floor(clamped))
+        throw Error('Invalid animation key at ' + t);
+    }
+    const { meshEffects, effectPool } = await import('/engine/animation/model-effects.js');
+    // Mage T32 mythic emits tiny sparks over a separate animated rune mesh.
+    // Check quad extents before drawing, so random atlas frames cannot hide a regression.
+    const probe = effectPool(new T.Group(), []);
+    probe.add({ emitters: shoulders });
+    probe.update(0.1);
+    const geometry = probe.sources[0].batch.mesh.geometry;
+    const sizes = () => Array.from({ length: geometry.instanceCount }, (_, i) =>
+      geometry.attributes.params.getX(i));
+    const initial = sizes();
+    if (initial.length < 2 || Math.max(...initial) > 0.032 || !initial.some((s) => s > 0))
+      throw Error('Unexpected T32 shoulder flare size');
+    probe.update(0);
+    if (JSON.stringify(initial) !== JSON.stringify(sizes())) throw Error('Twinkle changed while paused');
+    probe.dispose();
+
+    // Exercise all three orientations on a hand rotated 90 degrees around Y.
+    // A planar head shares its BLP with billboards without sharing their layout.
+    const pivot = new T.Group(), group = new T.Group();
+    pivot.rotation.y = Math.PI / 2;
+    pivot.updateMatrixWorld();
+    const dirProbe = effectPool(group, []);
+    const head = {
+      ...shoulders[0], shape: 1, position: [0, 0, 0], local: true, tracks: {}, follow: null,
+      speed: 1, variation: 0, gravity: [0, 0, 0], wind: [0, 0, 0], drag: 0,
+      life: 1, lifeVar: 0, rate: 4, width: 0, depth: 0, spread: 0, zSource: 0,
+      head: true, trail: false, twinkle: null, capacity: 8, alignVelocity: false, plane: false,
+    };
+    dirProbe.add({ emitters: [
+      head, { ...head, alignVelocity: true }, { ...head, plane: true },
+      { ...head, shape: 2, width: 1, depth: 1, stopAtCenter: true, up: false, speed: -10 },
+    ] }, null, null, pivot);
+    dirProbe.update(0.1);
+    const [billboard, facing, plane, inward] = dirProbe.sources;
+    const attrs = facing.batch.mesh.geometry.attributes, geometryPlane = plane.batch.mesh.geometry;
+    const firstFacing = billboard.live.length;
+    if (!firstFacing || !facing.live.length || billboard.batch !== facing.batch || attrs.planeX ||
+        attrs.trail.getW(0) !== 0 || attrs.trail.getW(firstFacing) !== -1 ||
+        Math.abs(attrs.trail.getX(firstFacing) - 1) > 0.001)
+      throw Error('Velocity alignment or mixed particle batch');
+    if (plane.batch === facing.batch || !plane.live.length ||
+        Math.abs(geometryPlane.attributes.planeY.getZ(0) - 1) > 0.001)
+      throw Error('Particle plane did not rotate with its owner');
+    if (inward.live.length > 1) throw Error('Sphere crossed its center');
+    renderer.render(group, cam);
+    dirProbe.dispose();
     const fx = {
       effectTracks: {
         weight: {

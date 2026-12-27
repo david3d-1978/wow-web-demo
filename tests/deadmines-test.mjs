@@ -91,6 +91,7 @@ try {
   await wait(() => !document.querySelector('#mineGate').hidden);
   await click('#mineGate');
   await travel(() => demo.mine.active);
+  await wait(() => demo.world.spatial.stats.room === 'mine' && demo.world.spatial.stats.reflections);
   await page.waitForTimeout(900);
   await shot('dm-start');
   console.log(

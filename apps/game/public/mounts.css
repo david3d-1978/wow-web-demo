@@ -30,7 +30,7 @@
 #mountJournal {
   width: 710px;
   left: 50%;
-  top: 45%;
+  top: 48%;
   transform: translate(-50%, -50%);
   padding: 0 10px 11px;
   border: 3px ridge #c8a26d;
@@ -91,6 +91,14 @@
   background: #2c251e;
   border-radius: 4px;
 }
+.stableBody aside .stableFilter button {
+  padding: 6px 1px;
+  white-space: nowrap;
+}
+#mountList button.favorite strong::before {
+  content: '★ ';
+  color: #ffd665;
+}
 .stableFilter button[aria-pressed='true'] {
   color: #ffe293;
   background: linear-gradient(#624932, #38271b);
@@ -112,6 +120,9 @@
   border-radius: 4px;
   padding: 5px;
   min-width: 0;
+}
+.mountQuery select {
+  flex: 1;
 }
 .mountQuery input {
   flex: 1;
@@ -237,7 +248,7 @@
 }
 .mountInfo {
   border-block: 1px solid #765532;
-  padding: 10px 13px;
+  padding: 7px 12px;
   line-height: 1.55;
   color: #ecd9af;
   font-size: 13px;
@@ -276,8 +287,48 @@
 #collectMount:hover:enabled {
   border-color: #ffd46f;
 }
-.mountInfo {
-  min-height: 66px;
+.mountInfo > div:first-child {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+#horseDisplay {
+  color: #b9a98a;
+  font-variant-numeric: tabular-nums;
+}
+#horseSource {
+  height: 84px;
+  line-height: 19px;
+  margin-top: 4px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #967443 #201712;
+  user-select: text;
+}
+#horseSource > div {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+}
+#horseSource > div + div {
+  margin-top: 4px;
+}
+#horseSource b {
+  flex: none;
+  padding: 0 5px;
+  font-size: 12px;
+  border-radius: 3px;
+  background: #534020;
+  color: #ffdc80;
+}
+#horseSource .demoSource {
+  background: #213f39;
+  color: #98e9c8;
+}
+#horseSource span {
+  overflow-wrap: anywhere;
+  color: #eadfc6;
 }
 .stableBody article {
   justify-content: space-between;

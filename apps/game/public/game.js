@@ -1,13 +1,15 @@
 import * as T from '/three/three.module.js';
 import { chooseCharacter } from './characters.js';
 import { classes } from './classes.js';
+import { spatialAudio } from '/engine/animation/spatial.js';
+import { outdoorPopulation } from './population.js';
 import { forest, wild } from './elwynn.js';
 import { miners, workKobold } from './kobolds.js';
 import { createMounts } from './mounts.js';
 import { createFlights } from './flight.js';
 import { createAtlas } from './atlas.js';
 import { createWorldMusic } from './music.js';
-import { skyDome } from './sky.js';
+import { skyDome } from '/engine/rendering/sky.js';
 import { environment } from './environment.js';
 import { makeCombat } from './combat.js';
 import { createTraining } from './training.js';
@@ -41,7 +43,6 @@ scene.fog = new T.Fog(0xd6e4cc, 100, 244);
 scene.background = new T.Color(0xd6e4cc);
 const sky = skyDome();
 scene.add(sky);
-sky.renderOrder = -1000;
 const sun = new T.DirectionalLight(0xffe2ad, 2.25);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
@@ -220,6 +221,7 @@ async function start() {
     notice,
     activate,
     drop: (a) => {
+      if (a.database) population.killed(a);
       if (a.dungeon) mine.killed(a);
       if (a.dungeon?.summoned) return;
       if (!a.boss || a.dungeon || a.mineSite) equipment.drop(a, quests.loot(a));
@@ -336,7 +338,7 @@ async function start() {
       a.mixer.uncacheRoot(a.mesh);
       a.mesh.removeFromParent();
       a.mesh.skeleton.dispose();
-      if (!a.mineSite) a.mesh.geometry.dispose();
+      if (!a.mineSite && !a.database) a.mesh.geometry.dispose();
       a.gearGroup?.removeFromParent();
       a.shadow.removeFromParent();
       a.shadow.geometry.dispose();
@@ -392,6 +394,7 @@ async function start() {
       auto = false;
     },
   });
+  const population = outdoorPopulation({ ...forestOptions, quests, animals, feet });
   const atlas = createAtlas({
     human,
     world,
@@ -553,8 +556,9 @@ async function start() {
     zoom = clamp(distance, 2.4, 19);
   }
   await restoreLocation();
+  world.spatial = spatialAudio({game: combat.audio, soundIDs:world.soundIDs, stream: world.stream, footing:world.footing});
   const music = createWorldMusic({ world, human, mine, equipment, notice });
-  const climate = environment({ world, human, mine, scene, cam, sky, sun, hemi, audio: combat.audio });
+  const climate = environment({ renderer, world, human, mine, scene, cam, sky, sun, hemi, audio: combat.audio });
   const savedVitals = human.profile.data.vitals;
   if (
     savedVitals &&
@@ -614,7 +618,7 @@ async function start() {
     if (document.hidden) saveBeforeLeaving();
   });
   addEventListener('keydown', (e) => {
-    if (e.target === $('mountSearch') || e.target === $('mountType')) {
+    if (e.target === $('mountSearch') || e.target === $('mountType') || e.target === $('mountSourceFilter')) {
       if (!e.isComposing && e.code === 'Escape') mounts.close();
       return;
     }
@@ -667,6 +671,7 @@ async function start() {
         select(null);
       auto = false;
     }
+    if (k === 'KeyZ' && mounts.current) return mounts.special();
     if (k === 'KeyJ' || (e.shiftKey && k === 'KeyP')) {
       mounts.toggle();
       return;
@@ -962,6 +967,7 @@ async function start() {
     if (!combat.mob(a, dt)) {
       if (a.mineSite) workKobold(a, dt, combat.audio, a.mesh.position.distanceTo(p), world);
       else if (a.tunnel) work(a, dt, combat.audio, a.mesh.position.distanceTo(p), world);
+      else if (a.database) population.wander(a, dt);
       else wander(a, dt);
     }
     const q = a.mesh.position,
@@ -1058,6 +1064,7 @@ async function start() {
     }
     elwynn.update(dt);
     kobolds.update(dt);
+    population.update(dt, mine.active || mine.passage.shown);
     combat.tick(dt);
     const fallen = animals.find((a) => a.expired);
     if (fallen) {
@@ -1104,6 +1111,13 @@ async function start() {
     equipment.update(dt);
     if (!mine.active && !mine.passage.shown) atlas.update();
     quests.update(dt);
+    const room = climate.state;
+    world.spatial.update(cam, p, [animals, quests.npcs], {
+      world,
+      enclosure: mine.active || mine.passage.shown || world.inCave ? 'mine'
+        : room.area === 'inn' ? 'inn' : room.hall ? 'hall' : room.covered ? 'room' : 'outside',
+      onFoot: grounded && !human.mount && !human.flying && !human.airborne && combat.alive,
+    });
     if (mine.active || mine.passage.shown) mine.draw(map, false);
     else drawMap(p, yaw, animals, selected, quests, world.stream);
     const [col, row] = world.stream.address(p.x, p.y);
@@ -1117,6 +1131,7 @@ async function start() {
     world.updateActors(dt, cam);
     world.warmFrame(true);
     renderer.render(scene, cam);
+    climate.draw();
     frames++;
     if (now - sampleStart >= 500) {
       $('fps').textContent = Math.round((1000 * frames) / (now - sampleStart)) + ' FPS';
@@ -1131,6 +1146,7 @@ async function start() {
       human,
       animals,
       elwynn,
+      population,
       kobolds,
       renderer,
       cam,

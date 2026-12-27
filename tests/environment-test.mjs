@@ -53,6 +53,11 @@ try {
       light: demo.world.effects.lights.pool.reduce((a, b) => a + b.intensity, 0),
       sky: demo.sky.material.uniforms.zenith.value.getHex(),
     }));
+  await wait(() => demo.climate.region.light > 0 && demo.sky.material.uniforms.skyParams.value.w === 1);
+  assert(await page.isChecked('#sceneGrade'));
+  await wait(() => demo.climate.region.volume?.count > 0);
+  const budget = await page.evaluate(() => demo.climate.region.volume);
+  assert(budget.count <= 128 && budget.triangles <= 480000);
   const day = await read();
   await shot('env-noon');
   await page.clock.setFixedTime(new Date(2026, 11, 20, 23));
@@ -64,6 +69,18 @@ try {
   console.log({ day, night });
   assert(day.light < night.light && day.fog > night.fog && night.sky !== day.sky);
   await key('/');
+  await setWeather('snow');
+  await wait(() => demo.climate.fx.snow.visible && !demo.climate.fx.rain.visible);
+  await click('#sceneGlow');
+  await click('#sceneGrade');
+  await click('#sceneVolume');
+  await wait(() => !demo.climate.region.volume);
+  await setWeather('fog');
+  await wait(() => !demo.climate.fx.snow.visible && !demo.climate.fx.rain.visible);
+  await click('#sceneVolume');
+  await wait(() => demo.climate.region.volume?.passes > 0);
+  await click('#sceneGrade');
+  await click('#sceneGlow');
   await setWeather('rain');
   await wait(
     () =>

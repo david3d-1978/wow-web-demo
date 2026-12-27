@@ -28,7 +28,10 @@ def tracks(parts, chosen):
     m = parts["MD21"]
     seq, base, loops = m, binary.u(m, 32), binary.table(m, 20, "I")
     if parts.get("SKID"):
-        seq = dict(chunks(read(binary.u(parts["SKID"])), False))["SKS1"]
+        seq = (
+            parts.get("SKS1")
+            or dict(chunks(read(binary.u(parts["SKID"])), False))["SKS1"]
+        )
         base, loops = binary.u(seq, 12), binary.table(seq, 0, "I")
     clips = {}
     for i, external in chosen.items():
@@ -116,6 +119,13 @@ def values(t):
             yield from (k[1] for k in keys)
 
 
+def refraction_only(flags):
+    # WebWowViewerCpp ParticleEmitter type 3. Type 2 (multi-texture)
+    # takes precedence even if both bits are set. Refraction maps encode
+    # distortion, not visible RGB. The forward color pass discards them.
+    return flags & 0x10100000 == 0x00100000
+
+
 def particle_indices(m, at):
     idx = struct.unpack_from("<H", m, at + 22)[0]
     if binary.u(m, at + 4) & 0x10000000:
@@ -128,7 +138,9 @@ def effect_slots(m):
     indices = set()
     n, start = binary.pair(m, 296)
     for i in range(min(n, 128)):
-        indices.update(particle_indices(m, start + 492 * i))
+        at = start + 492 * i
+        if not refraction_only(binary.u(m, at + 4)):
+            indices.update(particle_indices(m, at))
     n, start = binary.pair(m, 288)
     for i in range(min(n, 128)):
         table = binary.table(m, start + 176 * i + 20, "H")
@@ -184,6 +196,11 @@ def emitter(m, p):
 
 def particle(m, at, track, exp, i):
     e = emitter(m, at)
+    # M2ParticleOld stores these four floats between tailLength and
+    # burstMultiplier. Omit the identity case from streamed packets.
+    speed, percent, low, high = struct.unpack_from("<4f", m, at + 352)
+    if (percent, low, high) != (1, 1, 1) and (speed or percent or low or high):
+        e["twinkle"] = [speed, percent, low, high]
     flags = binary.u(m, at + 4)
     controls = {name: track(at + offset) for name, offset in PARAMS.items()}
     controls["gravity"] = track(at + 132, "bbh" if flags & 0x800000 else "-f")
@@ -217,12 +234,21 @@ def particle(m, at, track, exp, i):
             e["cutoff"] = [
                 [int(t) / 32767, int(v) / 32767] for t, v in zip(times, threshold)
             ]
+    # ParticleEmitter::buildVertex1. Orientation flags affect the head only.
+    if flags & 0x4:
+        e["alignVelocity"] = True
+    if flags & 0x1000:
+        e["plane"] = True
+    if flags & 0x200 and any(e["spin"]):
+        e["randomSpin"] = True
+    if flags & 0x80 and e["shape"] == 2:
+        e["stopAtCenter"] = True
     if flags & 0x80000:
         e["independentScale"] = True
     if e["grid"][0] * e["grid"][1] > 1:
         if flags & 0x8000:
             e["randomStart"] = True
-        if flags & 0x10000 and not e["cells"]:
+        elif flags & 0x10000:
             e["randomCell"] = True
     if e["shape"] == 3:
         n, start = binary.pair(m, at + 448)
@@ -276,7 +302,16 @@ def ribbon(m, at, track):
     return e, binary.table(m, at + 20, "H").tolist()
 
 
-def extract(parts, bones, skins, chosen, draws, uv_animations):
+def extract(
+    parts,
+    bones,
+    skins,
+    chosen,
+    draws,
+    uv_animations,
+    variants=None,
+    particle_colors=None,
+):
     """Keep file IDs here. Only the interactive packer should mutate prepare.textures."""
     m, tx = parts["MD21"], parts.get("TXID", b"")
     particles, ribbons, issues = [], [], []
@@ -287,6 +322,11 @@ def extract(parts, bones, skins, chosen, draws, uv_animations):
     ):
         return particles, ribbons, issues
     track = tracks(parts, chosen)
+    pgd = ()
+    if variants and len(parts.get("PGD1", b"")) >= 8:
+        count, start = binary.pair(parts["PGD1"], 0)
+        if start + count * 2 <= len(parts["PGD1"]):
+            pgd = binary.table(parts["PGD1"], 0, "H")
     # A flash or summoning circle can be a transparent mesh gated by the
     # same animation. Drawing it permanently also overwhelms particle bloom.
     weight_lookup = binary.table(m, 144, "H")
@@ -351,7 +391,24 @@ def extract(parts, bones, skins, chosen, draws, uv_animations):
             at = base + stride * i
             try:
                 if label == "P":
+                    if i < len(pgd):
+                        group, choice = divmod(int(pgd[i]), 100)
+                        if group in variants and variants[group] != choice:
+                            continue
+                    # Skip before binding textures or reserving particle slots.
+                    if refraction_only(binary.u(m, at + 4)):
+                        continue
                     e, indices = particle(m, at, track, parts.get("EXP2"), i)
+                    # ParticleColor stores three channels for each of start,
+                    # middle and end. Preserve the M2's actual key times.
+                    channel = struct.unpack_from("<H", m, at + 42)[0] - 11
+                    if particle_colors and 0 <= channel < 3 and len(e["color"]) == 3:
+                        for j, key in enumerate(e["color"]):
+                            rgb = particle_colors[3 * j + channel]
+                            key[1:] = [
+                                (rgb >> shift & 255) / 255 for shift in (16, 8, 0)
+                            ]
+                        e["colorSlot"] = 11 + channel
                 else:
                     e, indices = ribbon(m, at, track)
                 if e["bone"] >= bones:

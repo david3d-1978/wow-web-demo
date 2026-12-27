@@ -1,7 +1,21 @@
-import { ui, attr, localizedOption } from './language.js';
+import { Bilingual, ui, attr, localizedOption } from './language.js';
 import { tiersFor, preferredVariant } from '/engine/rendering/raid-sets.js';
 // Session-only dressing room. No account, character or game-save writes.
 const key = 'casc-dressing-room';
+export function travelLink(display) {
+  let last;
+  try {
+    last = JSON.parse(localStorage.getItem('casc-last-view'));
+  } catch {}
+  return '/maps?ride=' + (Number(display) || 38046) + '#' + (Number(last?.id) || 777832);
+}
+export function lastMount() {
+  try {
+    return JSON.parse(sessionStorage.getItem(key))?.mount;
+  } catch {
+    return null;
+  }
+}
 const $ = (id) => document.getElementById(id);
 const kinds = {
   shield: '盾牌',
@@ -17,7 +31,10 @@ const kinds = {
   bow: '弓',
   crossbow: '弩',
 };
-export function controlsFor(db, changed) {
+const mainAllowed = (i) => i.canMain ?? i.slot !== 0;
+const offAllowed = (i) => i.canOff ?? (!i.twoHand && i.kind !== 'wand');
+export const weaponName = (i) => (i.item ? new Bilingual(i.zh || i.name, i.en || i.name) : i.name);
+async function dressingState(db, shared, signal) {
   let saved = {};
   try {
     saved = JSON.parse(sessionStorage.getItem(key)) || {};
@@ -26,7 +43,7 @@ export function controlsFor(db, changed) {
   // An explicitly shared combination takes precedence over this tab's
   // last selection. Consume it once so reloading keeps subsequent changes.
   const query = new URLSearchParams(location.search);
-  if (query.has('raid')) {
+  if (shared && query.has('raid')) {
     const outfit = db.sets.find((r) => r.id === Number(query.get('raid')));
     state.raid = outfit?.id ?? 0;
     state.role = Number(query.get('role'));
@@ -45,6 +62,36 @@ export function controlsFor(db, changed) {
   if (!Number.isInteger(state.role) || !db.classes[state.role]) state.role = 0;
   if (!db.sets.some((r) => r.id === state.raid && r.mask & (1 << state.role))) state.raid = 0;
   const weapons = new Map(db.weapons.map((item) => [item.id, item]));
+  // Only the two selected IDs travel between pages. Re-resolve shared
+  // links against this installation instead of trusting file IDs in the URL.
+  const requested = [state.main, state.off].filter((id) => /^w\d+-\d+$/.test(id));
+  if (requested.length) {
+    const response = await fetch('/api/weapons?keys=' + requested.join(','), { signal });
+    if (response.ok)
+      for (const item of (await response.json()).items) if (item.file) weapons.set(item.id, item);
+  }
+  signal?.throwIfAborted();
+  if (!weapons.has(state.main) || !mainAllowed(weapons.get(state.main))) state.main = '';
+  if (!weapons.has(state.off) || !offAllowed(weapons.get(state.off))) state.off = '';
+  function look() {
+    const main = weapons.get(state.main);
+    return {
+      raid: state.raid,
+      helm: state.helm,
+      main,
+      off: main?.twoHand ? undefined : weapons.get(state.off),
+    };
+  }
+  return { state, weapons, look };
+}
+
+export async function walkingLook(db, signal) {
+  const { state, look } = await dressingState(db, false, signal);
+  return { fid: db.bodies[state.race + state.sex], ...look() };
+}
+
+export async function controlsFor(db, changed, signal) {
+  const { state, weapons, look } = await dressingState(db, true, signal);
   const main = $('mainHand'),
     off = $('offHand');
   function populate(field, items, value) {
@@ -55,6 +102,8 @@ export function controlsFor(db, changed) {
       for (const item of items) if (item.kind === kind) group.append(localizedOption(item.name, item.id));
       if (group.children.length) field.append(group);
     }
+    const selected = weapons.get(value);
+    if (selected?.item) field.append(localizedOption(weaponName(selected), value));
     field.value = value;
     if (field.selectedIndex < 0) field.value = '';
   }
@@ -86,6 +135,7 @@ export function controlsFor(db, changed) {
           : '');
       mount.href = $('tryRide').href = href;
       ui($('rideTarget'), last?.name || '堕落火鹰');
+      $('setMapRide').href = travelLink(last?.display);
     }
   }
   function sync() {
@@ -96,30 +146,51 @@ export function controlsFor(db, changed) {
     for (const field of [main, off]) {
       const item = weapons.get(field.value);
       const icon = field.parentElement.querySelector('img');
-      icon.hidden = !item;
-      const url = item ? '/api/texture?mode=thumb&id=' + item.icon : null;
+      icon.hidden = !item?.icon;
+      const url = item?.icon ? '/api/texture?mode=thumb&id=' + item.icon : null;
       if (url && icon.getAttribute('src') !== url) icon.src = url;
-      attr(field, 'title', item ? kinds[item.kind] + ' · ' + item.name + ' · M2 ' + item.file : '');
+      attr(
+        field,
+        'title',
+        !item
+          ? ''
+          : item.item
+            ? new Bilingual(
+                (item.zh || item.name) + ' · M2 ' + item.file,
+                (item.en || item.name) + ' · M2 ' + item.file,
+              )
+            : kinds[item.kind] + ' · ' + item.name + ' · M2 ' + item.file,
+      );
     }
     save({ main: main.value, off: off.value });
+    for (const [id, spec] of weapons) {
+      if (!spec.item || id === state.main || id === state.off) continue;
+      for (const field of [main, off]) field.querySelector('option[value="' + id + '"]')?.remove();
+      weapons.delete(id);
+    }
   }
   sync();
   main.onchange = off.onchange = () => {
     sync();
     changed();
   };
-  function look() {
-    return {
-      raid: state.raid,
-      helm: state.helm,
-      main: weapons.get(state.main),
-      off: weapons.get(state.off),
-    };
-  }
   return {
     state,
     save,
     look,
+    wear(item, hand, notify = true) {
+      if (!item.file || !(hand === 'main' ? mainAllowed(item) : offAllowed(item))) return;
+      const field = hand === 'main' ? main : off;
+      if (field === off && weapons.get(main.value)?.twoHand) main.value = '';
+      // Never grow a drop-down (or the metadata map) with the full journal.
+      for (const opt of field.querySelectorAll('option[value^="w"]'))
+        if (/^w\d+-\d+$/.test(opt.value)) opt.remove();
+      weapons.set(item.id, item);
+      field.add(localizedOption(weaponName(item), item.id));
+      field.value = item.id;
+      sync();
+      if (notify) changed();
+    },
     share() {
       const url = new URL(location.href);
       for (const name of ['raid', 'role', 'race', 'sex', 'main', 'off'])
@@ -134,10 +205,10 @@ export function controlsFor(db, changed) {
   };
 }
 
-export function ridingRoom(db) {
+export async function ridingRoom(db, signal) {
   let refresh = () => {},
     groups;
-  const kit = controlsFor(db, () => refresh());
+  const kit = await controlsFor(db, () => refresh(), signal);
   const role = $('rideClass'),
     tier = $('rideTier'),
     quality = $('rideQuality'),
@@ -174,19 +245,19 @@ export function ridingRoom(db) {
   fill(true);
   role.onchange = () => {
     fill(false);
-    refresh();
+    refresh('suit');
   };
   tier.onchange = () => {
     variants(groups.find((g) => g[0].tier === Number(tier.value)));
-    refresh();
+    refresh('suit');
   };
   quality.onchange = () => {
     kit.save({ raid: Number(quality.value) });
-    refresh();
+    refresh('suit');
   };
   helm.onchange = () => {
     kit.save({ helm: helm.checked });
-    refresh();
+    refresh('suit');
   };
   $('clearLook').onclick = () => {
     helm.checked = true;

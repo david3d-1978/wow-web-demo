@@ -1,9 +1,12 @@
 import * as T from '/three/three.module.js';
 import { batch } from './effects.js';
-import { blending, sample } from '../rendering/materials.js';
+import { blending, keyIndex, sample } from '../rendering/materials.js';
 
 const V = T.Vector3;
 const random = () => Math.random() * 2 - 1;
+// WebWowViewerCpp's emitter and GPU paths share a 128-value table. Each
+// particle keeps its phase, including across pauses and variable frame rates.
+const twinkleTable = Float32Array.from({ length: 128 }, () => Math.random());
 const clamp = T.MathUtils.clamp;
 const turn = new T.Matrix4().makeRotationZ(Math.PI / 2);
 
@@ -26,8 +29,7 @@ function uvAnimator(curves) {
     q.identity();
     if (keys?.length) {
       const t = rotation.period ? clock % rotation.period : time;
-      let j = 0;
-      while (j + 1 < keys.length && keys[j + 1][0] <= t) j++;
+      const j = keyIndex(keys, t);
       const a = keys[j],
         b = keys[j + 1];
       q.fromArray(a, 1).normalize();
@@ -272,7 +274,10 @@ function emitter(src, g, capacity) {
   const pos = new V(),
     velocity = new V(),
     wind = new V(...e.wind),
-    previous = e.follow && !e.local ? new V() : null;
+    previous = e.follow && !e.local ? new V() : null,
+    planeX = e.plane ? new V(1, 0, 0) : null,
+    planeY = e.plane ? new V(0, 1, 0) : null,
+    radial = e.stopAtCenter ? new V() : null;
   let live = 0,
     fraction = 0,
     fresh = true;
@@ -291,6 +296,7 @@ function emitter(src, g, capacity) {
       gravity: new V(),
       uv: e.layers ? new Float32Array(8) : null,
     });
+    if (e.twinkle) p.phase = Math.floor(Math.random() * 128);
     p.age = age;
     p.life = life;
     const theta = random() * src.get('spread'),
@@ -313,7 +319,7 @@ function emitter(src, g, capacity) {
       start.set(random() * x * 0.5, random() * y * 0.5, 0);
       dir.set(Math.sin(theta) * Math.cos(az), Math.sin(theta) * Math.sin(az), Math.cos(theta));
     }
-    if (z) dir.set(start.x, start.y, start.z - z).normalize();
+    if (e.shape === 2 ? z !== 0 : z >= 0.001) dir.set(start.x, start.y, start.z - z).normalize();
     dir.multiplyScalar(src.get('speed') * (1 + random() * src.get('variation')));
     if (!e.local) {
       dir.add(start).applyMatrix4(matrix);
@@ -327,6 +333,10 @@ function emitter(src, g, capacity) {
     );
     p.angle = e.spin[0] + random() * e.spin[1];
     p.spin = e.spin[2] + random() * e.spin[3];
+    if (e.randomSpin && Math.random() < 0.5) {
+      p.angle = -p.angle;
+      p.spin = -p.spin;
+    }
     const vary = random();
     p.sx = Math.max(0.0001, 1 + e.scaleVar[0] * vary);
     p.sy = e.independentScale ? Math.max(0.0001, 1 + e.scaleVar[1] * random()) : p.sx;
@@ -345,7 +355,20 @@ function emitter(src, g, capacity) {
       age = p.age;
     center.setXYZ(i, pos.x, pos.y, pos.z);
     cutoff.setX(i, Math.max(threshold, sample(e.cutoff, t, 1, 0)));
-    trail.setXYZW(i, velocity.x * tail, velocity.y * tail, velocity.z * tail, Number(isTrail));
+    // Reuse the trail attribute for a velocity-facing head. A zero-speed
+    // head still uses its ordinary billboard. Plane bases are batch-optional.
+    const align = !isTrail && e.alignVelocity && velocity.lengthSq() > 2.3841858e-7;
+    if (align && !e.plane) trail.setXYZW(i, velocity.x, velocity.y, velocity.z, -1);
+    else trail.setXYZW(i, velocity.x * tail, velocity.y * tail, velocity.z * tail, Number(isTrail));
+    let angle = p.angle + age * p.spin;
+    if (e.plane && !isTrail) {
+      g.attributes.planeX.setXYZ(i, planeX.x, planeX.y, planeX.z);
+      g.attributes.planeY.setXYZ(i, planeY.x, planeY.y, planeY.z);
+      if (align) {
+        const x = velocity.dot(planeX), y = velocity.dot(planeY);
+        if (x || y) angle += Math.atan2(-y, -x);
+      }
+    }
     tint.setXYZW(
       i,
       sample(e.color, t, 1) * mult[0] * src.brightness,
@@ -359,7 +382,7 @@ function emitter(src, g, capacity) {
       i,
       sample(e.scale, t) * size * p.sx,
       sample(e.scale, t, 2) * size * p.sy,
-      p.angle + age * p.spin,
+      angle,
       tile,
     );
     if (scroll) for (let j = 0; j < 4; j++) scroll.array[4 * i + j] = p.uv[j] + p.uv[4 + j] * age;
@@ -410,12 +433,23 @@ function emitter(src, g, capacity) {
         }
       }
     }
-    src.live.length = live;
     const size = matrix.getMaxScaleOnAxis();
+    if (e.plane && e.local) {
+      planeX.setFromMatrixColumn(matrix, 0).normalize();
+      planeY.setFromMatrixColumn(matrix, 1).normalize();
+    }
     for (let i = 0; i < live; i++) {
       const p = pool[i],
         a = p.age,
         t = a / p.life;
+      let scale = size;
+      if (e.twinkle) {
+        const [speed, percent, low, high] = e.twinkle;
+        const value = twinkleTable[(Math.trunc(a * speed) + p.phase) & 127];
+        if (value > percent) continue;
+        scale *= low + (high - low) * value;
+        if (scale <= 0) continue;
+      }
       // Negative M2 drag accelerates embers away from the wing. Integrate
       // velocity and position together so the trail uses the current speed.
       const growth = Math.min(12, -e.drag * a);
@@ -431,14 +465,26 @@ function emitter(src, g, capacity) {
         .multiplyScalar(Math.exp(growth))
         .addScaledVector(wind, travel)
         .addScaledVector(p.gravity, travel);
+      // Inward sphere effects expire at the emitter instead of passing
+      // through it and reappearing on the opposite side.
+      if (radial) {
+        if (e.local) radial.copy(pos);
+        else radial.setFromMatrixPosition(matrix).sub(pos).negate();
+        if (radial.dot(velocity) > 0) {
+          pool[i--] = pool[--live];
+          pool[live] = p;
+          continue;
+        }
+      }
       if (e.local) {
         velocity.add(pos).applyMatrix4(matrix);
         pos.applyMatrix4(matrix);
         velocity.sub(pos);
       }
-      if (e.head) draw(p, t, false, size);
-      if (e.trail) draw(p, t, true, size);
+      if (e.head) draw(p, t, false, scale);
+      if (e.trail) draw(p, t, true, scale);
     }
+    src.live.length = live;
   }
   return { update, reset };
 }
@@ -474,6 +520,7 @@ export function effectPool(group, maps, { quads = 4096, edges = 2048, range = 16
         e.layers,
         e.uvScale,
         e.thirdRGB,
+        e.plane,
       ]);
       if (!batches.has(key)) batches.set(key, { size: 0, mesh: null });
       register(e, batches.get(key));

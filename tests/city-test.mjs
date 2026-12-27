@@ -37,6 +37,9 @@ try {
   try {
     await settle(() => demo.world.stream.active.size === 4 && !demo.world.stream.loading);
     assert.equal(packs, 0);
+    // Scene arrivals are independent of the terrain read. Compare settled
+    // populations so a partially loaded starting village isn't the baseline.
+    await settle(() => demo.population.settled);
     const count = await page.evaluate(() => demo.quests.npcs.length);
     await page.evaluate(() => demo.human.mesh.position.set(480, 550, 42));
     await settle(
@@ -159,6 +162,7 @@ try {
         demo.world.stream.active.size === 4 &&
         !demo.world.stream.loading,
     );
+    await settle(() => demo.population.settled);
     assert.equal(await page.evaluate(() => demo.quests.npcs.length), count);
     assert.equal(await page.evaluate(() => demo.quests.city.live.size), 0);
     assert.deepEqual(errors, []);

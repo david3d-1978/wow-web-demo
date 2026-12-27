@@ -42,10 +42,14 @@ function skinBindings(data) {
   return bindings;
 }
 
-export async function resources(fid, params, signal) {
-  const url = params.weapon
-    ? '/api/weapon?key=' + encodeURIComponent(params.weapon)
-    : '/api/model?' + new URLSearchParams({ id: fid, ...params });
+export async function resources(fid, params, signal, pool) {
+  const url = params.travel
+    ? '/api/travel-mount?key=' + encodeURIComponent(params.travel)
+    : params.resident
+      ? '/api/resident?kind=' + encodeURIComponent(params.resident)
+      : params.weapon
+        ? '/api/weapon?key=' + encodeURIComponent(params.weapon)
+        : '/api/model?' + new URLSearchParams({ id: fid, ...params });
   const response = await fetch(url, { signal });
   if (!response.ok) throw Error((await response.json()).error);
   const raw = await response.arrayBuffer(),
@@ -53,11 +57,22 @@ export async function resources(fid, params, signal) {
   const data = JSON.parse(new TextDecoder().decode(new Uint8Array(raw, 4, n)));
   const bindings = skinBindings(data);
   const buf = raw.slice(4 + n);
+  if (pool) {
+    const batch = await pool.acquire(data.textures, null, signal, false);
+    const root = new T.Group(), geometry = new Map();
+    try {
+      const pack = assetPack(root, data, buf, batch.maps, geometry);
+      return { root, pack, geometry, data, release: batch.release };
+    } catch (error) {
+      batch.release();
+      throw error;
+    }
+  }
   const maps = [],
     missing = [];
   if (data.body)
     for (const [tex, , , , fx] of data.actor.parts)
-      if (fx.textureType === 1) data.textures[tex] = 'body-' + fid;
+      if (fx.textureType === 1) data.textures[tex] = 'body-' + (data.model ?? fid);
   let cursor = 0;
   async function next() {
     while (cursor < data.textures.length && !signal.aborted) {
@@ -67,7 +82,20 @@ export async function resources(fid, params, signal) {
       let t;
       if (key !== 'neutral')
         try {
-          t = await textureLoader.loadAsync('/api/texture?id=' + key + '&mode=' + mode);
+          const url = '/api/texture?id=' + key + '&mode=' + mode;
+          if (data.groups && mode === 'normal') {
+            // WMO gloss/height alpha can be zero on fully visible surfaces.
+            // Match scene-textures.js and bypass HTML image premultiplication.
+            const response = await fetch(url, { signal });
+            if (!response.ok) throw Error(response.status);
+            const bitmap = await createImageBitmap(await response.blob(), {
+              premultiplyAlpha: 'none',
+              colorSpaceConversion: 'none',
+            });
+            t = new T.Texture(bitmap);
+            t.needsUpdate = true;
+            t.addEventListener('dispose', () => bitmap.close());
+          } else t = await textureLoader.loadAsync(url);
         } catch {
           missing.push(key);
         }
@@ -88,6 +116,7 @@ export async function resources(fid, params, signal) {
     signal.throwIfAborted();
   }
   const root = new T.Group(),
-    pack = assetPack(root, data, buf, maps);
-  return { root, pack, maps, bindings, data, missing };
+    geometry = params.resident || params.travel ? new Map() : null,
+    pack = assetPack(root, data, buf, maps, geometry);
+  return { root, pack, maps, bindings, data, missing, geometry };
 }

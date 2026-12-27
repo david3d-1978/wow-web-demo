@@ -36,7 +36,17 @@ def sources(name):
         for module in (
             "__init__",
             "creature_skins",
+            "atmosphere",
+            "world_population",
+            "world_data",
+            "world_index",
+            "localized",
             "mount_catalog",
+            "mount_sources",
+            "rides",
+            "mount_audio",
+            "scene_audio",
+            "wmo_audio",
             "mount_preview",
             "mount_customization",
         ):

@@ -6,7 +6,7 @@ Explore the same local World of Warcraft installation in two ways. In **WowDemo*
 
 Both apps run on your computer. They load models, maps, textures and sounds on demand from your own **World of Warcraft Retail** installation. You can run either app on its own or both at once. The WoW client can stay closed. Neither app connects to game servers or asks for Battle.net credentials.
 
-**Looking for the English interface?** [Download the current source](https://github.com/david3d-1978/wow-web-demo/archive/refs/heads/main.zip) and follow the [Windows setup guide](#quick-start-on-windows). Asset Explorer has an English interface. WowDemo supports English client data, but its menus and quests are still in Chinese. The [first steps](#your-first-character) below include the Chinese button labels.
+**Looking for the English interface?** [Download Asset Explorer](#downloads) and follow the [Windows setup guide](#quick-start-on-windows). Asset Explorer has an English interface. WowDemo supports English client data, but its menus and quests are still in Chinese. The [first steps](#your-first-character) below include the Chinese button labels.
 
 [Downloads](#downloads) · [Languages](#languages) · [Asset Explorer](#using-asset-explorer) · [Game controls](#game-controls) · [Quests](#goldshire-quests) · [Troubleshooting](#troubleshooting) · [Development](#development)
 
@@ -63,9 +63,9 @@ The first row shows WowDemo. The next two rows show Asset Explorer in Chinese an
 
 **[Current source ZIP from main](https://github.com/david3d-1978/wow-web-demo/archive/refs/heads/main.zip)** includes both apps, support for English-only clients, the mount collection, the T1–T36 fitting room and the bilingual interface shown above. Extract it once and run setup from the folder containing `Setup.cmd`.
 
-The standalone downloads below are still at **v2026.12.21.1**. This earlier release improved frame pacing in Stormwind, added per-character Fire Hawk ownership and introduced Chinese name search. It predates the English client support and collection tools on `main`.
+**v2026.12.27** brings the bilingual Asset Explorer, mount collection and armor fitting room to the standalone downloads. Search [weapons and shields](docs/weapons.md), try them on a mounted character and explore building interiors. WowDemo adds mount sources, bow animations, indoor lighting and spatial audio.
 
-| App | Earlier standalone download | Windows launcher | Local address |
+| App | Standalone download | Windows launcher | Local address |
 | --- | --- | --- | --- |
 | WowDemo | [wow-game.zip](https://github.com/david3d-1978/wow-web-demo/releases/latest/download/wow-game.zip) | `Play.cmd` | [Play on port 5188](http://127.0.0.1:5188/) |
 | CASC Asset Explorer | [wow-asset-browser.zip](https://github.com/david3d-1978/wow-web-demo/releases/latest/download/wow-asset-browser.zip) | `Browse.cmd` | [Browse on port 5189](http://127.0.0.1:5189/) |
@@ -76,7 +76,7 @@ The standalone downloads below are still at **v2026.12.21.1**. This earlier rele
 
 1. Install **Node.js 24 with npm** and **Python 3.12**. Open a new PowerShell window and check that `node --version`, `npm --version` and `python --version` work. Chrome is recommended.
 2. Make sure you have a complete **WoW Retail** installation. Locate the folder containing both `.build.info` and `Data`. The installer also accepts the `_retail_` folder inside it.
-3. Extract the [current source ZIP](https://github.com/david3d-1978/wow-web-demo/archive/refs/heads/main.zip) to a writable folder. Double-click **`Setup.cmd`**. The first run needs internet access to install Python and Node dependencies.
+3. Extract your chosen [ZIP](#downloads) to a writable folder. Double-click **`Setup.cmd`**. The first run needs internet access to install Python and Node dependencies.
 4. When you see **请输入 WoW 安装目录** (“Enter your WoW installation folder”), paste the path, for example `C:\Games\World of Warcraft`, and press Enter. Wait for the local data check to finish. **已保存本机路径** means the path was saved.
 5. Double-click **`Browse.cmd`** for Asset Explorer or **`Play.cmd`** for the game. Keep the service window open. If a tab does not open automatically, use the local address in the table above. Press **Ctrl+C** in the service window to stop it.
 
@@ -110,7 +110,7 @@ npm run game
 
 Use `npm run browser` for Asset Explorer. A saved interface preference takes precedence over the first-visit default. Restart the service after changing installed languages. Check the active language under `locale` in [browser status](http://127.0.0.1:5189/api/status) or [game statistics](http://127.0.0.1:5188/data/stats.json).
 
-We tested both apps in Chrome on Windows with Simplified Chinese Retail build `12.1.7.71423`. The English and bilingual tests used in-memory sample name tables alongside real local assets. We have yet to test a full English installation directly. Other builds may use different file IDs or table layouts.
+We tested both apps in Chrome on Windows with Simplified Chinese Retail build `12.1.7.71586`. The English and bilingual tests used in-memory sample name tables alongside real local assets. We have yet to test a full English installation directly. Other builds may use different file IDs or table layouts.
 
 ## Using Asset Explorer
 
@@ -118,8 +118,11 @@ Start `Browse.cmd` before opening these links. The [home page](http://127.0.0.1:
 
 ### Collections
 
-- **[Mounts](http://127.0.0.1:5189/collections)** — Search for a mount by name, model ID or display ID. Try [Crimson Gladiator’s Drake](http://127.0.0.1:5189/collections#4571488?mount=107712) or [Draconic Gladiator’s Drake](http://127.0.0.1:5189/collections#4571488?mount=114390). They share `creature/drake2mountgladiator/drake2mountgladiator.m2` but use different colors. Choose a rider, then try running, taking off, hovering, flying and landing. Dimmed actions are unavailable on that model.
+Choose **Ride on map** in the mount or set studio to explore in your current outfit. On [the map](http://127.0.0.1:5189/maps), choose Walk or Ride, then press **J** to pick a mount. Drag mounts onto slots **1–5** and right-click to clear a slot. Use **Space** to take off, **X** to descend and **H** to hide the interface. WMO tours support ground riding. With a [local world index](docs/world-population.md), nearby NPCs and creatures appear as you walk or ride. Use **NPCs & creatures** to hide them or the waveform button to mute mount sounds. The browser keeps its own shortcuts and position, independent of game saves.
+
+- **[Mounts](http://127.0.0.1:5189/collections)** — Search by name, mount ID, model ID, display ID, vendor, quest or boss. Filter by source and check the selected appearance’s acquisition details in the right panel. Try [Crimson Gladiator’s Drake](http://127.0.0.1:5189/collections#4571488?mount=107712) or [Draconic Gladiator’s Drake](http://127.0.0.1:5189/collections#4571488?mount=114390). They share `creature/drake2mountgladiator/drake2mountgladiator.m2` but use different colors. Choose a rider, then try running, taking off, hovering, flying and landing. Dimmed actions are unavailable on that model.
 - **[Sets](http://127.0.0.1:5189/sets.html)** — Pick one of 13 classes and search by tier, raid, set name or TransmogSet ID. The fitting room selects the highest available difficulty by default. Try [Mythic Warrior T36](http://127.0.0.1:5189/sets.html?raid=5888&role=0&race=human&sex=Male) on a male Human, then switch between poses. Hover over a piece for its display ID or follow a model link.
+- **[Weapons & shields](http://127.0.0.1:5189/weapons)** — Search by available English or Chinese names, IDs, type or quality. Equip either hand, then switch to Sets or Mounts to keep your loadout. Some models include draw and release animations.
 - **Try mount** — Choose a weapon and shield, then take the outfit back to the mount preview. A two-handed weapon clears the off hand. Try [a T19 warrior riding a Corrupted Fire Hawk](http://127.0.0.1:5189/collections?raid=939&main=blade&off=lion#514089?mount=38046). The outfit stays in this tab and leaves game saves untouched.
 
 ### Asset Browser
@@ -220,7 +223,7 @@ Warriors learn **Sunder Armor** automatically at level 6, normally on **G**. It 
 
 ### Mounts and flight
 
-Press **J** to open **藏品** (Collections). Search by name, such as `Corrupted Fire Hawk`, or by display ID, such as `38046`. Filter by ground or flying mounts, drag to rotate the preview and scroll to zoom. Choose **收藏** (Collect) and **召唤坐骑** (Summon Mount), or drag the mount to the action bar. Collections and bindings are saved per character.
+Press **J** to open **藏品** (Collections). Filter by source or search for a vendor, boss, quest or zone. **原版** shows the installed client’s source notes. **演示任务** filters for quests available in this demo. Search by name, such as `Corrupted Fire Hawk`, or by display ID, such as `38046`. Filter by ground or flying mounts, drag to rotate the preview and scroll to zoom. Preview or star (**标星**) mounts you have yet to obtain. For mounts with a summon animation, select **上马** to preview it. Use **召唤坐骑** (Summon Mount) or drag an owned mount to the action bar. Stars and bindings are saved per character.
 
 - The starting horse adds 60% ground speed. At level 7, ride east past the inn into the golden ring. Return to Aiden for a horse with a 100% speed bonus. The reward goes straight into Collections.
 - At level 8, take Ella’s quest and fly between Goldshire and Stormwind in either direction. Return to Ella for a Golden Gryphon with 100% extra ground speed and 280% extra flight speed.
@@ -323,7 +326,7 @@ Gear starts at 100 durability. Weapon hits, incoming attacks and blocks wear it 
 | Setup cannot find a command | Open a fresh PowerShell window and check `node`, `npm` and `python` on your PATH. Run `.\Setup.cmd` there to keep errors visible. |
 | The directory check fails | Choose the Retail installation root containing `.build.info` and `Data`, or its `_retail_` folder. Let any installation or repair finish first. |
 | The game moved to another drive | Run `npm run configure` again. The path is saved in `wow.local.txt`. If `WOW_HOME` still points to an old folder, run `Remove-Item Env:WOW_HOME` in that PowerShell session and restart. |
-| The English toggle or Collections is missing | Check that you extracted the current `main` ZIP. Stop the previous service before starting the new copy. |
+| The English toggle or Collections is missing | Check that you extracted the latest Asset Explorer ZIP. Stop the previous service before starting the new copy. |
 | The page cannot connect | Leave the corresponding terminal running and check the address it prints. Ports 5188 and 5189 serve different apps. |
 | A file name returns no matches | Try the numeric FileDataID, check your optional listfile, then restart the service. A catalog entry can exist even when the file is absent locally. |
 | A dense area loads slowly | The first visit involves local conversion, texture uploads and shader preparation. Check [game cache statistics](http://127.0.0.1:5188/data/stats.json). CPU, graphics hardware and camera position affect timing. |

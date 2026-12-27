@@ -1,4 +1,6 @@
-import { ui, attr, localizedOption, originalTitle, en, searchTerm } from './language.js';
+import { ui, attr, localizedOption, originalTitle, en, searchTerm, Bilingual } from './language.js';
+import { spatialAudio, voices } from '/engine/animation/spatial.js';
+import { mountSounds } from '/engine/animation/mount-audio.js';
 import { icon, glyph } from './icons.js';
 
 const $ = (id) => document.getElementById(id);
@@ -66,9 +68,17 @@ const humanSize = (n) =>
 const number = (n) => n.toLocaleString('en-US');
 const short = (entry) => entry.path.split('/').pop() || 'FileDataID ' + entry.id;
 const extension = (entry) => entry.extension || entry.path.split('.').pop().toLowerCase();
-const caption = (entry) => {
+function wmoTitle(entry, suffix = '') {
+  const { zh, en } = entry.wmoName;
+  const pair = [...new Set([zh, en].filter(Boolean))];
+  return new Bilingual(pair.join(' / ') + suffix, pair.reverse().join(' / ') + suffix);
+}
+const relatedNames = (entry) =>
+  (entry.aliases ?? []).filter((name) => name !== entry.wmoName?.zh && name !== entry.wmoName?.en);
+const caption = (entry, suffix = '') => {
+  if (entry.wmoName) return wmoTitle(entry, ' · ' + short(entry) + suffix);
   const title = entry.match || entry.label;
-  return title ? title + ' · ' + short(entry) : short(entry);
+  return (title ? title + ' · ' + short(entry) : short(entry)) + suffix;
 };
 const names = (entry) => [entry.label, ...(entry.aliases ?? [])].filter(Boolean);
 const node = (tag, cls, value) => {
@@ -121,6 +131,22 @@ function row(title, value, canCopy = false, cls = '') {
 }
 const collection = location.pathname === '/collections';
 const maps = location.pathname === '/maps';
+const originTypes = {
+  '': ['全部来源', 'All sources'],
+  vendor: ['商人购买', 'Vendor'],
+  quest: ['任务奖励', 'Quest'],
+  drop: ['掉落与宝藏', 'Drops and treasures'],
+  achievement: ['成就', 'Achievement'],
+  profession: ['专业技能', 'Profession'],
+  event: ['世界事件', 'World event'],
+  pvp: ['PvP', 'PvP'],
+  trading: ['商栈', 'Trading Post'],
+  shop: ['游戏商城', 'Shop'],
+  retired: ['绝版', 'No longer available'],
+  other: ['其他来源', 'Other'],
+  unknown: ['暂无记录', 'Unknown'],
+};
+const originFilter = $('mountSourceFilter');
 const section = collection ? '藏品' : maps ? '地图' : '资源浏览器';
 ui(document.querySelector('title'), section + ' · CASC');
 ui($('sectionName'), section);
@@ -128,7 +154,14 @@ if (collection) {
   $('collectionTabs').hidden = false;
   $('rideHelp').hidden = false;
   ui($('listTitle'), '坐骑');
-  attr($('query'), 'placeholder', '搜索坐骑名称、模型或展示 ID');
+  attr($('query'), 'placeholder', new Bilingual('搜索坐骑、编号、商人、任务或首领', 'Mounts, IDs, vendors, quests or bosses'));
+  $('originFilter').hidden = false;
+  for (const [value, labels] of Object.entries(originTypes))
+    originFilter.add(localizedOption(new Bilingual(...labels), value));
+  originFilter.onchange = () => {
+    page = 0;
+    search();
+  };
   $('filters').hidden = true;
 }
 let type = collection ? 'mount' : 'all',
@@ -173,8 +206,13 @@ function item(entry, relation = false) {
   const ext = extension(entry),
     g = glyph(ext);
   b.dataset.id = entry.id;
-  if (entry.mountDisplay) b.dataset.display = entry.mountDisplay;
-  attr(b, 'title', [names(entry).slice(0, 6).join('、'), entry.path, entry.id].filter(Boolean).join('\n'));
+  if (entry.mountDisplay) {
+    b.dataset.display = entry.mountDisplay;
+    b.draggable = true;
+    b.ondragstart = (e) => e.dataTransfer.setData('text/plain', 'display-' + entry.mountDisplay);
+  }
+  const tooltip = [names(entry).slice(0, 6).join('、'), entry.path, entry.id].filter(Boolean).join('\n');
+  attr(b, 'title', entry.wmoName ? new Bilingual(tooltip, tooltip) : tooltip);
   b.setAttribute('aria-current', String(isSelected(b, current)));
   const em = node('i', g);
   em.innerHTML = icon(g);
@@ -188,8 +226,12 @@ function item(entry, relation = false) {
     em.replaceWith(img);
   }
   const info = node('span');
+  const extraNames = relatedNames(entry);
+  const file =
+    entry.match && extraNames.includes(entry.match) ? entry.match + ' · ' + short(entry) : short(entry);
   info.append(
-    node('strong', '', caption(entry)),
+    node('strong', '', entry.wmoName ? wmoTitle(entry) : caption(entry)),
+    ...(entry.wmoName ? [node('small', 'wmo-file', new Bilingual(file, file))] : []),
     node(
       'small',
       '',
@@ -202,7 +244,7 @@ function item(entry, relation = false) {
           : entry.associated || entry.match
             ? '关联名称'
             : '',
-        !entry.mountDisplay && entry.aliases?.length ? '另有 ' + entry.aliases.length + ' 个名称' : '',
+        !entry.mountDisplay && extraNames.length ? '另有 ' + extraNames.length + ' 个名称' : '',
       ]
         .filter(Boolean)
         .join('  ·  '),
@@ -236,7 +278,7 @@ async function search() {
   $('search').querySelector('button').hidden = !q;
   try {
     let results, more, total;
-    if (onlyFav) {
+    if (onlyFav && !collection) {
       const rows = await Promise.all(saved.map(async (id) => (await api('search', { q: id })).results[0]));
       const terms = q.toLowerCase().split(/\s+/);
       const list = rows.filter((v) => {
@@ -249,6 +291,10 @@ async function search() {
           return false;
         const base = v.id + ' ' + v.path;
         if (terms.every((word) => base.includes(word))) return true;
+        if (v.wmoName) {
+          const text = [base, ...names(v)].join(' ').toLowerCase();
+          return terms.every((word) => text.includes(word));
+        }
         const hit = names(v).find((name) =>
           terms.every(
             (word) => base.includes(word) || (name + ' ' + en(name)).toLowerCase().includes(word),
@@ -261,10 +307,12 @@ async function search() {
       more = list.length > (page + 1) * 32;
     } else
       ({ results, more, total } = await api('search', {
-        q: await searchTerm(q),
+        q: type === 'wmo' ? q : await searchTerm(q),
         type,
         page,
         lang: document.documentElement.lang,
+        ...(collection ? {source: originFilter.value} : {}),
+        ...(collection && onlyFav ? {pins: saved.join(',') || '0'} : {}),
       }));
     if (version !== searchVersion) return;
     // Map files are still searchable by name or ID, but the unfiltered
@@ -274,11 +322,7 @@ async function search() {
     container.scrollTop = 0;
     if (!results.length)
       container.append(
-        node(
-          'p',
-          'note',
-          onlyFav ? '没有符合条件的收藏。' : '未找到资源，请试试中文名、英文路径或数字 ID。',
-        ),
+        node('p', 'note', onlyFav ? '没有符合条件的收藏。' : '未找到资源，请试试中英文名、路径或数字 ID。'),
       );
     ui(
       $('page'),
@@ -358,6 +402,7 @@ const clock = (t) =>
   usingAudio ? Math.floor(t / 60) + ':' + String(Math.floor(t % 60)).padStart(2, '0') : t.toFixed(2) + 's';
 function playback(state) {
   playing = state;
+  if (!playing) riding?.silence();
   $('play').innerHTML = icon(playing ? 'pause' : 'play');
   if (usingAudio && audio) {
     if (!playing) {
@@ -434,6 +479,7 @@ function frame(now) {
     }
   }
   if (visual) studio.render(dt, elapsed, playing ? dt * rate : 0);
+  if (playing && riding) riding.update(dt * rate);
   flight?.frame(dt);
   if (duration) {
     $('seek').value = (elapsed / duration) * 1000;
@@ -601,6 +647,76 @@ const mountActions = {
   land: '降落',
   special: '特殊',
 };
+const sourceFields = {
+  商人出售: 'Vendor',
+  掉落: 'Drop',
+  区域: 'Zone',
+  地区: 'Zone',
+  阵营: 'Faction',
+  价格: 'Cost',
+  名望: 'Renown',
+  任务: 'Quest',
+  成就: 'Achievement',
+  分类: 'Category',
+  盟约: 'Covenant',
+  专业技能: 'Profession',
+  世界事件: 'World event',
+  难度: 'Difficulty',
+  宝藏: 'Treasure',
+  游戏商城: 'Shop',
+  商栈: 'Trading Post',
+  绝版: 'No longer available',
+};
+function englishSource(text) {
+  return text
+    .split('\n')
+    .map((line) => {
+      const [label, ...parts] = line.split(/[:：]/);
+      const value = parts
+        .join(':')
+        .trim()
+        .replace(/(\d+) 金/g, '$1 gold')
+        .replace(/物品 #/g, 'Item #')
+        .replace(/货币 #/g, 'Currency #');
+      return (sourceFields[label] ?? en(label)) + (value ? ': ' + en(value) : '');
+    })
+    .join('\n');
+}
+
+async function showMountOrigin(display, name, signal) {
+  const panel = $('mountOrigin');
+  panel.hidden = true;
+  panel.dataset.display = String(display || '');
+  if (!display) return;
+  try {
+    const { records } = await api('mount-source', { display }, signal);
+    if (signal.aborted || panel.dataset.display !== String(display)) return;
+    panel.replaceChildren();
+    records.sort((a, b) => Number(b.name === name) - Number(a.name === name));
+    const grouped = new Map();
+    for (const record of records) {
+      const key = JSON.stringify([record.name, record.zh, record.en, record.types]);
+      if (!grouped.has(key)) grouped.set(key, { ...record, ids: [] });
+      grouped.get(key).ids.push(record.id);
+    }
+    for (const record of grouped.values()) {
+      const title = node('div', 'originHeading');
+      const types = record.types.map((code) => originTypes[code] ?? originTypes.other);
+      title.append(
+        node('b', '', new Bilingual(types.map((t) => t[0]).join(' · '), types.map((t) => t[1]).join(' · '))),
+        node('small', '', 'Mount #' + record.ids.join(' / #')),
+      );
+      panel.append(title);
+      if (grouped.size > 1) panel.append(node('strong', '', record.name));
+      const zh = record.zh || record.en || '客户端未提供获取说明';
+      const english = englishSource(record.en || record.zh || 'No source details in this client.');
+      panel.append(node('p', '', new Bilingual(zh, english)));
+    }
+    panel.hidden = !records.length;
+  } catch (e) {
+    if (!signal.aborted) console.warn('Mount source', e);
+  }
+}
 function updateMountName(info, name) {
   if (!name || name === info.label) return;
   info.aliases = names(info).filter((n) => n !== name);
@@ -611,11 +727,11 @@ function updateMountName(info, name) {
   if (more) ui(more, info.aliases.join('、'));
 }
 let dressingRoom;
-async function mountPanel(info, ride, signal) {
+async function mountPanel(info, ride, signal, rig) {
   if (!dressingRoom) {
     const [db, controls] = await Promise.all([api('raids', {}, signal), import('./gear-controls.js')]);
     signal.throwIfAborted();
-    dressingRoom = controls.ridingRoom(db);
+    dressingRoom = await controls.ridingRoom(db, signal);
   }
   const kit = dressingRoom;
 
@@ -630,6 +746,22 @@ async function mountPanel(info, ride, signal) {
   const { seat, riders, variants } = ride;
   let phase, loading;
   let display = info.mountDisplay;
+  let fx, previewing = false;
+  const sound = node('button', '', new Bilingual('试听', 'Sound'));
+  sound.id = 'previewSound';
+  sound.setAttribute('aria-pressed', 'false');
+  function refreshSound() {
+    sound.disabled = !display;
+    fx?.clear();
+    if (previewing && display) fx.summon({id:'preview', display, actions:ride.actions}, rig);
+  }
+  sound.onclick = () => {
+    previewing = !previewing;
+    sound.setAttribute('aria-pressed', String(previewing));
+    fx ??= mountSounds({signal});
+    refreshSound();
+  };
+  refreshSound();
   panel.hidden = false;
   $('riderGear').hidden = !seat;
   kit.bind(() => {
@@ -639,7 +771,12 @@ async function mountPanel(info, ride, signal) {
     }
   });
   function remember() {
-    if (seat && display)
+    $('mapRide').disabled = !display;
+    $('mapRide').onclick = async () => {
+      const { travelLink } = await import('./gear-controls.js');
+      location.assign(travelLink(display));
+    };
+    if (display)
       kit.save({ mount: { id: info.id, display, name: variants[display]?.names[0] || info.label } });
   }
   remember();
@@ -665,6 +802,7 @@ async function mountPanel(info, ride, signal) {
       return btn;
     }),
   );
+  actions.append(sound);
   async function change() {
     loading?.abort();
     loading = new AbortController();
@@ -709,10 +847,17 @@ async function mountPanel(info, ride, signal) {
     );
   change();
   return {
+    update(dt) {
+      if (!previewing || !phase) return;
+      const air = phase === 'hover' || phase === 'fly' || phase === 'takeoff';
+      fx.update(dt, phase === 'run' ? 5 : 0, air, ride.actions[phase]);
+    },
+    silence() { fx?.silence(); },
     select(id) {
       phase = Object.keys(ride.actions).find((k) => String(ride.actions[k]) === id);
+      if (previewing && (phase === 'takeoff' || phase === 'land')) fx.play(phase, 0.6);
       for (const btn of actions.children)
-        btn.setAttribute('aria-pressed', String(btn.dataset.motion === phase));
+        if (btn !== sound) btn.setAttribute('aria-pressed', String(btn.dataset.motion === phase));
       return phase;
     },
     advance() {
@@ -737,11 +882,13 @@ async function mountPanel(info, ride, signal) {
           ),
       );
       const next = hit ? Number(hit[0]) : undefined;
+      showMountOrigin(next,hit?.[1].names[0],signal);
       if (variants[next]?.scale !== variants[display]?.scale && show.checked) {
         display = next;
         change();
       }
       display = next;
+      refreshSound();
       if (info.mountDisplay && next) {
         info.mountDisplay = next;
         remember();
@@ -755,6 +902,44 @@ async function mountPanel(info, ride, signal) {
     },
   };
 }
+let actorPreview;
+function voicePanel(fid, signal) {
+  const panel=$('voicePanel'), clips=$('voiceClips');
+  const labels=[
+    ['greet','问候','Greeting',[67,60]],['bye','告别','Farewell',[67,60]],['idle','待机','Idle',[0]],
+    ['step','移动','Steps',[4,5]],['aggro','警戒','Aggro',[53,87]],
+    ['attack','攻击','Attack',[16,17,18,26]],['hurt','受伤','Hurt',[9]],['death','死亡','Death',[1]]
+  ];
+  let sequence=0, output;
+  return async display=>{
+    const version=++sequence;
+    panel.hidden=true;
+    clips.replaceChildren();
+    output?.quiet();
+    const id=display?'d'+display:'m'+fid;
+    const [sounds]=await voices([id]);
+    if(!sounds||signal.aborted||sequence!==version)return;
+    const actor={display,soundModel:fid,pos:{x:0,y:0,z:0}};
+    for(const [key,zh,en,actions] of labels){
+      const event=key==='step'?['dirt','stone','wood'].find(k=>sounds[k]):key;
+      if(!sounds[event])continue;
+      const b=node('button','',new Bilingual(zh,en));
+      b.dataset.cue=key;
+      b.title='FileDataID · '+sounds[event].join(' / ');
+      b.onclick=()=>{
+        output??=spatialAudio({signal,preview:true});
+        const select=$('animation');
+        const action=actions.find(id=>[...select.options].some(o=>o.value===String(id)));
+        if(action!=null){select.value=String(action);select.onchange();}
+        for(const child of clips.children)child.setAttribute('aria-pressed',String(child===b));
+        output.audition(actor,event);
+      };
+      clips.append(b);
+    }
+    panel.hidden=!clips.children.length;
+  };
+}
+
 function skinPanel(options, items, signal, match) {
   const select = $('skinChoice'),
     prev = $('skinPrev'),
@@ -810,6 +995,7 @@ function skinPanel(options, items, signal, match) {
       await studio.changeSkin(option.textures, signal);
       signal.throwIfAborted();
       active = index;
+      actorPreview?.(option.display);
       heading(current, riding?.skin(option) || option.label);
       for (const [slot, id] of Object.entries(option.textures)) {
         if (!index) delete slots['slot' + slot];
@@ -832,12 +1018,18 @@ function skinPanel(options, items, signal, match) {
   next.addEventListener('click', () => switchTo((active + 1) % options.length), { signal });
   select.addEventListener('change', () => switchTo(Number(select.value)), { signal });
   $('skins').hidden = false;
+  actorPreview?.(options[active]?.display);
   refresh();
   if (match) {
     const hit = options.findIndex((option) => option.label === match);
     if (hit >= 0 && options.findLastIndex((option) => option.label === match) === hit) switchTo(hit);
   }
 }
+// Verified solid swatches in dungeons/textures/temp (64, 64_brown, 64_light, 64_dark).
+// Check the textures used by this preview, not every material in the WMO root.
+// Many finished buildings also use a swatch on a few hidden surfaces.
+const solidWmoTextures = new Set(['opaque-128963', 'opaque-128964', 'opaque-589603', 'opaque-589604']);
+
 async function preview(info, signal, match) {
   let id = info.id,
     params = { ...slots };
@@ -854,10 +1046,13 @@ async function preview(info, signal, match) {
   }
   const viewer = await import('./viewer.js');
   signal.throwIfAborted();
-  studio ??= viewer.studio();
+  studio ??= viewer.studio(toast);
   $('viewport').hidden = false;
-  const { data, triangles, missing, rig } = await studio.load(id, params, signal);
+  const { data, triangles, missing, rig, canWalk } = await studio.load(id, params, signal);
   signal.throwIfAborted();
+  $('walkBar').hidden = !canWalk;
+  $('decor').hidden = !data.decor;
+  $('decorBar').hidden = $('immersive').hidden = !data.decor && !data.hasPopulation && !data.sound;
   const custom = data.ride?.customization;
   if (custom) {
     row('外观 ID', custom.extra, true);
@@ -870,7 +1065,7 @@ async function preview(info, signal, match) {
   }
   visual = true;
   setMessage();
-  for (const b of $('tools').children) b.hidden = b.id === 'homeMap';
+  for (const b of $('tools').children) b.hidden = b.id === 'homeMap' || (b.id === 'weatherToggle' && !!data.actor);
   const emitters = data.actor?.emitters?.length ?? 0;
   const ribbons = data.actor?.ribbons?.length ?? 0;
   $('particles').hidden = !(emitters || ribbons);
@@ -888,12 +1083,29 @@ async function preview(info, signal, match) {
   ui(
     $('hint'),
     data.partial
-      ? '大场景仅预览前 96 个可用分组，可从 GFID 打开单组'
+      ? '仅载入部分分组，漫游范围受限，可从 GFID 打开单组'
       : missing.length
         ? '有 ' + missing.length + ' 张纹理无法读取，已用灰色代替'
         : '左键旋转　·　右键平移　·　滚轮缩放',
   );
+  if (
+    data.groups &&
+    !missing.length &&
+    data.textures.length === 1 &&
+    solidWmoTextures.has(data.textures[0])
+  ) {
+    const textureID = Number(data.textures[0].slice('opaque-'.length));
+    const link = node('button', 'source-texture', 'BLP ' + textureID + ' ↗');
+    attr(link, 'title', '查看当前贴图 ' + textureID);
+    link.onclick = () => visit(textureID);
+    row('纯色占位贴图', '').querySelector('dd').append(link);
+    if (!data.partial) ui($('hint'), '此预览仅使用客户端自带的纯色占位贴图。');
+  }
   if (rig) {
+    if (!collection && /^creature\//i.test(info.path ?? '')) {
+      actorPreview=voicePanel(info.id,signal);
+      if (!data.palettes?.length)actorPreview();
+    }
     const ids = Object.keys(data.actor.clips);
     row('动画片段', ids.length);
     $('animation').replaceChildren(
@@ -904,7 +1116,7 @@ async function preview(info, signal, match) {
       }),
     );
     if (collection && data.ride) {
-      const result = await mountPanel(info, data.ride, signal);
+      const result = await mountPanel(info, data.ride, signal, rig);
       signal.throwIfAborted();
       riding = result;
     }
@@ -980,7 +1192,10 @@ function inspect(info, source) {
   $('links').replaceChildren();
   for (const span of $('relations').querySelectorAll('span')) ui(span, '');
   row('FileDataID', info.id, true);
-  if (info.label) {
+  if (info.wmoName) {
+    const source = { alias: '模型别名', area: '区域名称', path: '文件名释义' }[info.wmoName.source];
+    row(source, wmoTitle(info), true, 'assetName');
+  } else if (info.label) {
     row(
       info.associated
         ? '关联名称'
@@ -991,11 +1206,16 @@ function inspect(info, source) {
       true,
     ).classList.add('assetName');
   }
-  if (info.aliases?.length) {
+  const aliases = relatedNames(info);
+  if (aliases.length) {
     const more = node('details', 'aliases');
     more.append(
-      node('summary', '', '其他关联名称（' + info.aliases.length + '）'),
-      node('p', '', info.aliases.join('、')),
+      node('summary', '', '其他关联名称（' + aliases.length + '）'),
+      node(
+        'p',
+        '',
+        info.wmoName ? new Bilingual(aliases.join('、'), aliases.join(', ')) : aliases.join('、'),
+      ),
     );
     $('meta').append(more);
   }
@@ -1027,7 +1247,7 @@ async function pick(id, source) {
     if (version !== pickVersion) return;
     inspect(info, source);
     if (!['m2', 'wmo'].includes(info.type)) return;
-    ui($('selection').querySelector('span'), caption(info) + ' · ' + id);
+    ui($('selection').querySelector('span'), caption(info, ' · ' + id));
     $('selection').hidden = false;
     $('showModel').onclick = () => visit(id);
   } catch (e) {
@@ -1042,19 +1262,81 @@ async function mapPreview(id, signal, restore) {
     api('map', { id }, signal),
   ]);
   signal.throwIfAborted();
-  studio ??= viewer.studio();
+  studio ??= viewer.studio(toast);
   $('viewport').hidden = $('flightBar').hidden = $('homeMap').hidden = false;
   $('workspace').classList.add('flying');
   navigation(true);
   document.activeElement?.blur();
-  flight = world.mapView(studio.mapRenderer(), data, { signal, visit, pick, toast, setMessage });
+  const link = mapArrival;
+  mapArrival = null;
+  flight = world.mapView(studio.mapRenderer(), data, {
+    signal,
+    visit,
+    pick,
+    toast,
+    setMessage,
+    shadow: studio.shadow,
+    ride: link?.ride,
+    entryId: id,
+    returnTo(id, saved) {
+      mapArrival = { saved };
+      visit(id);
+    },
+  });
   const entry = data.tiles.find((t) => t[0] + t[1] * 64 === data.focus);
   if (current.type === 'adt' && !current.count && entry?.[3] && entry[3] !== id) pick(entry[3]);
-  await flight.start(restore ? views.get(id) : null);
+  await flight.start(restore ? views.get(id) : link?.saved?.map === data.id ? link.saved : null);
   signal.throwIfAborted();
   setMessage();
 }
-function clear() {
+let walkRequest;
+function walkUI(mode) {
+  const active = mode === 'active';
+  $('stage').classList.toggle('walking', active);
+  $('startTools').hidden = !!mode;
+  $('walk').hidden = !!mode;
+  $('immersive').hidden = !!mode || $('decorBar').hidden;
+  $('stage').classList.toggle('immersive', active && walkRequest.immersive);
+  $('walkLoading').hidden = mode !== 'loading';
+  $('walkExit').hidden = !mode;
+  $('walkHint').hidden = $('walkReset').hidden = !active;
+}
+function leaveWalk() {
+  if (!walkRequest) return;
+  walkRequest.abort();
+  walkRequest = null;
+  studio.exitWalk();
+  walkUI();
+}
+$('decor').onclick = () => {
+  const button = $('decor');
+  button.setAttribute('aria-pressed', button.getAttribute('aria-pressed') !== 'true');
+};
+async function beginWalk(immersive) {
+  if (walkRequest) return;
+  walkRequest = new AbortController();
+  walkRequest.immersive = immersive;
+  const { signal } = walkRequest;
+  walkUI('loading');
+  try {
+    await studio.enterWalk(signal, immersive);
+    signal.throwIfAborted();
+    walkUI('active');
+  } catch (e) {
+    if (signal.aborted) return;
+    leaveWalk();
+    toast(e.message);
+  }
+}
+$('walk').onclick = () => beginWalk(false);
+$('immersive').onclick = () => beginWalk(true);
+$('walkExit').onclick = leaveWalk;
+$('walkReset').onclick = () => studio.resetWalk();
+function clear(keepRider = collection) {
+  leaveWalk();
+  $('walkBar').hidden = $('decorBar').hidden = true;
+  $('decorStats').textContent = '';
+  $('decorStats').removeAttribute('title');
   if (flight) {
     if (flight.ready) views.set(current.id, flight.view());
     flight.dispose();
@@ -1068,12 +1350,17 @@ function clear() {
   request = new AbortController();
   playing = usingAudio = visual = false;
   duration = elapsed = 0;
-  studio?.clear(collection);
+  studio?.clear(keepRider);
+  $('mapRide').onclick = null;
+  $('mapRide').disabled = true;
+  $('mountOrigin').hidden = true;
   $('riderGear').hidden = true;
   dressingRoom?.bind(() => {});
   $('image').removeAttribute('src');
   $('ride').hidden = true;
-  riding = null;
+  riding = actorPreview = null;
+  $('voicePanel').hidden = true;
+  $('voiceClips').replaceChildren();
   $('skins').hidden = true;
   $('skinChoice').replaceChildren();
   if (audio) {
@@ -1103,6 +1390,7 @@ async function open(id, keep = false, restore = false, match) {
     const info = await api('info', { id }, signal);
     signal.throwIfAborted();
     info.mountDisplay = info.mount ? historyIds[pos]?.display : undefined;
+    if (collection) showMountOrigin(info.mountDisplay, match, signal);
     current = info;
     if (maps && !['wdt', 'adt', 'map'].includes(info.type)) {
       navigation(false);
@@ -1175,11 +1463,31 @@ $('share').onclick = () =>
         ? dressingRoom.share()
         : location.href,
   );
+let mapArrival;
 function followHash() {
   const [id, params] = location.hash.slice(1).split('?');
+  let last;
+  if (maps) {
+    const ride = Number(new URLSearchParams(location.search).get('ride'));
+    if (ride) history.replaceState(null, '', location.pathname + location.hash);
+    if (!id || ride || performance.getEntriesByType('navigation')[0]?.type === 'reload') {
+      try {
+        last = JSON.parse(localStorage.getItem('casc-last-view'));
+      } catch {}
+      if (
+        !last?.position?.every?.(Number.isFinite) ||
+        last.position.length !== 3 ||
+        !Number.isFinite(last.yaw) ||
+        !Number.isFinite(last.pitch)
+      )
+        last = null;
+      if (id && last?.id !== Number(id) && last?.entryId !== Number(id)) last = null;
+      mapArrival = { ride, saved: last };
+    }
+  }
   const display = collection && !id ? 38046 : Number(new URLSearchParams(params).get('mount'));
   visit(
-    Number(id) || (collection ? 514089 : maps ? 777833 : 4665405),
+    Number(id) || (collection ? 514089 : maps ? last?.id || 777833 : 4665405),
     true,
     undefined,
     Number.isSafeInteger(display) && display > 0 ? display : undefined,
@@ -1201,11 +1509,16 @@ $('help').onclick = async () => {
   $('intro').showModal();
 };
 addEventListener('keydown', (e) => {
-  if ($('intro').open) return;
+  if ($('intro').open || !$('travelPicker').hidden) return;
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
     e.preventDefault();
     if (flight) $('mapFilter').select();
     else $('query').select();
+    return;
+  }
+  if (e.key === 'Escape' && studio?.cancelPick()) return;
+  if (walkRequest && e.key === 'Escape') {
+    leaveWalk();
     return;
   }
   if (e.key === 'Escape') document.body.classList.remove('expanded');
@@ -1217,12 +1530,16 @@ addEventListener('keydown', (e) => {
   }
 });
 window.onhashchange = followHash;
+// Cancel in-flight scene loads on navigation, but preserve a suspended back/forward entry.
+window.addEventListener('pagehide', (event) => {
+  if (!event.persisted) clear(false);
+});
 api('status')
   .then((s) => {
     $('status').classList.add('online');
     ui($('status').querySelector('span'), '本机 CASC');
     ui($('status').querySelector('small'), s.version);
-    if (!s.hasList) toast('未找到文件名表，仍可搜索已有中文名和数字 ID');
+    if (!s.hasList) toast('未找到文件名表，仍可搜索已有名称和数字 ID');
   })
   .catch(() => setMessage('无法连接本地服务'));
 if (!maps) search();

@@ -290,7 +290,9 @@ export function createQuests({
       gesture: 0,
       waved: false,
     });
-    npc.photo = portrait(npc, job);
+    // Streamed residents have many faces. Render only on conversation and
+    // keep their portraits out of the permanent service directory.
+    if (!job.database) npc.photo = portrait(npc, job);
     scene.add(npc.mesh);
     npc.mesh.position.set(job.x, job.y, job.floor ?? world.height(job.x, job.y));
     npc.mesh.rotation.z = job.heading;
@@ -305,7 +307,9 @@ export function createQuests({
     npc.label.onmousedown = (e) => mouseDown(e, npc);
     $('npcNames').append(npc.label);
     npc.marks = {};
-    npcs.push(npc);
+    const firstVisitor = !job.database ? npcs.findIndex((n) => n.job.database) : -1;
+    if (firstVisitor < 0) npcs.push(npc);
+    else npcs.splice(firstVisitor, 0, npc);
     if (job.flight) {
       npc.status = 'flight';
       npc.label.classList.add('pilot');
@@ -633,6 +637,7 @@ export function createQuests({
   }
   function cancel() {
     const was = !!(current || destination);
+    if (current) world.spatial?.cue(current,'bye');
     current = destination = null;
     dialog.hidden = true;
     equipment.trade.hide();
@@ -657,10 +662,17 @@ export function createQuests({
     if (npc.status === 'resident') {
       dialog.hidden = false;
       dialog.classList.add('gossip');
+      if (npc.job.database && !npc.photo) {
+        const preview = npc.job.preview();
+        npc.photo = portrait(preview, npc.job);
+        portraits.delete(npc.kind);
+        preview.mesh.removeFromParent();
+        preview.mesh.skeleton.dispose();
+      }
       $('npcPortrait').getContext('2d').drawImage(npc.photo, 0, 0);
       $('npcTitle').textContent = npc.job.shortName ?? npc.name;
       $('questTitle').textContent =
-        npc.job.farm ?? (npc.job.model === 'guard' ? '为联盟效力' : '暴风城见闻');
+        npc.job.regionName ?? npc.job.farm ?? (npc.job.model === 'guard' ? '为联盟效力' : '暴风城见闻');
       $('questText').textContent = npc.job.text;
       $('questAction').hidden = true;
       $('questLater').textContent = '再见';
@@ -674,7 +686,7 @@ export function createQuests({
           option.onclick = () => directions(job.kind, job.west ? 52 : 84);
           options.append(option);
         }
-      audio.play(npc.job.voice);
+      world.spatial?.cue(npc,'greet',npc.job.voice);
       if (npc.duration(60)) gesture(npc, 60);
       return;
     }
@@ -683,7 +695,7 @@ export function createQuests({
       if (!$('sheet').hidden) equipment.key('KeyC');
       $('controls').hidden = true;
       hudNotice('');
-      audio.play(npc.job.voice ?? npc.kind);
+      world.spatial?.cue(npc,'greet',npc.job.voice ?? npc.kind);
       gesture(npc, 60);
       if (npc.status === 'trainer') training.open(npc);
       else equipment.trade.open(npc, cancel);
@@ -701,7 +713,7 @@ export function createQuests({
             ? { title: setName + ' · ' + classes[human.role].title + ' T1', quality: 4 }
             : world.equipment.items[rewardId(j)];
     hudNotice('');
-    audio.play(j.voice ?? j.kind);
+    world.spatial?.cue(npc,'greet',j.voice ?? j.kind);
     if (npc.duration(60)) gesture(npc, 60);
     let intro = '';
     if (j.kind === 'captain' && phase(jobs[2]) === 'progress') {
@@ -1126,6 +1138,7 @@ export function createQuests({
   }
   return {
     npcs,
+    residents: { create, remove: options.remove, engaged: options.engaged },
     city,
     west,
     talk,

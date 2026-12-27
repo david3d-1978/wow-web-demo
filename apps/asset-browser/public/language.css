@@ -1,3 +1,9 @@
+body {
+  user-select: none;
+}
+input, textarea, [contenteditable="true"] {
+  user-select: text;
+}
 header #language {
   flex: none;
   width: auto;

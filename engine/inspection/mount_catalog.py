@@ -61,7 +61,7 @@ def alternate_mount_names():
     return {}
 
 
-def mount_records():
+def mount_records(*, include_unlinked=False):
     # Keep both IDs. One mount can have several appearances, and multiple
     # mounts can use the same display while having different capabilities.
     mounts = {
@@ -70,9 +70,15 @@ def mount_records():
             921760, 0xE4B71B79, {3: (5, 0), 4: (1, 0), 7: (5, 0)}, strings=(0,)
         )
     }
+    linked = set()
     for _, display, key in rows(1576117, 0xC05B05EF, {0: (5, 0)}, parent=True):
         if key in mounts and display:
+            linked.add(key)
             yield key, display, *mounts[key]
+    if include_unlinked:
+        for key, details in mounts.items():
+            if key not in linked:
+                yield key, 0, *details
 
 
 def flight_types():

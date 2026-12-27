@@ -222,6 +222,9 @@ try {
     }, basic);
     await wait(() => demo.combat.casting && !document.querySelector('#castBar').hidden);
     await page.waitForTimeout(300);
+    if (!mage) {
+      await wait(() => demo.human.mounts.some(m => m.piece.visible && m.rig?.animation === 160));
+    }
     await shot(role + '-cast');
     if (!mage)
       assert(
@@ -249,6 +252,9 @@ try {
         !demo.combat.casting &&
         demo.combat.audio.played.includes(demo.human.role === 'mage' ? 'fireball' : 'bow'),
     );
+    if (!mage) {
+      await wait(() => demo.human.mounts.some(m => m.piece.visible && m.rig?.animation === 161));
+    }
     await page.reload();
     await page.waitForSelector('#enterWorld', { timeout: 60000 });
     await enter();

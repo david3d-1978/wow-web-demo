@@ -279,3 +279,17 @@ h3 small,
     padding-top: 12px;
   }
 }
+
+#setMapRide:not([href]) { display:none; }
+#setMapRide {
+  display:block;
+  text-align:center;
+  color:#7ee7cd;
+  background:#203936;
+  border:1px solid #32564e;
+  border-radius:6px;
+  padding:8px;
+  margin-top:8px;
+  text-decoration:none;
+}
+#setMapRide:hover { background:#29514b; }

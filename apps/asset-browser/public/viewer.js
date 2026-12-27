@@ -1,5 +1,13 @@
+import { atmosphere } from './atmosphere.js';
 import * as T from 'three';
 import { OrbitControls } from '/three/OrbitControls.js';
+import { population, worldSpawns } from './population.js';
+import { interior } from './interior.js';
+import { attr, Bilingual } from './language.js';
+import { travelUI } from './travel.js';
+import { prepareWalk, startWalk, safeStart } from './walk.js';
+import { waypoints } from './waypoints.js';
+import { tourMap } from './tour-map.js';
 import { resources } from './model-data.js';
 import { fitAvatar } from './fitting.js';
 import { meshEffects, modelEffects } from '/engine/animation/model-effects.js';
@@ -89,7 +97,7 @@ function particleBloom(renderer, emitters) {
   };
 }
 
-export function studio() {
+export function studio(toast) {
   const box = $('viewport');
   const renderer = new T.WebGLRenderer({ alpha: true, antialias: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -105,7 +113,8 @@ export function studio() {
   sun.position.set(5, -3, 8);
   const edge = new T.DirectionalLight(0xc7e8ff, 2.1);
   edge.position.set(-4, 3, 5);
-  scene.add(sun, edge, new T.HemisphereLight(0xf2f6ff, 0xc5bdba, 2.1));
+  const hemi = new T.HemisphereLight(0xf2f6ff, 0xc5bdba, 2.1);
+  scene.add(sun, edge, hemi);
   const grid = new T.GridHelper(12, 48, 0x9bb6c7, 0x91a9bd);
   grid.rotation.x = Math.PI / 2;
   grid.material.transparent = true;
@@ -131,7 +140,7 @@ export function studio() {
   const rideRight = new T.Vector3().crossVectors(cam.up, rideView).normalize();
   const rideUp = new T.Vector3().crossVectors(rideView, rideRight);
   function fit() {
-    if (!current) return;
+    if (!current || current.walker) return;
     current.manual = false;
     const { size, center, building } = current;
     const dir = (
@@ -182,13 +191,129 @@ export function studio() {
     rig?.mesh.skeleton.dispose();
     root.removeFromParent();
     model.fxGroup?.traverse((m) => m.material?.dispose());
+    model.weather?.dispose();
     model.bloom?.dispose();
     root.traverse((m) => m.geometry?.dispose());
     for (const m of pack.materials.values()) m.dispose();
     for (const t of maps) t.dispose();
   }
+  function updateInterior(camera, dt) {
+    const { decor, walker } = current;
+    if (!decor) return;
+    const enabled = walker
+      ? walker.immersive
+      : (current.arrival?.immersive ?? $('decor').getAttribute('aria-pressed') === 'true');
+    if (!enabled) {
+      if (current.inside) {
+        current.inside.dispose();
+        current.inside = null;
+        $('decorStats').textContent = '';
+        $('decorStats').removeAttribute('title');
+      }
+      return;
+    }
+    current.inside ??= interior(scene, current.root, decor, current.course?.world.obstacles, (stats) => {
+      const { count, lights, fx, rigs, bytes, missing, loading } = stats;
+      const out = $('decorStats');
+      out.textContent =
+        'M2 ' +
+        count +
+        ' / ' +
+        decor.placements.length +
+        (loading ? ' …' : '') +
+        (missing ? ' ⚠ ' + missing : '');
+      const memory = (bytes / 1048576).toFixed(1) + ' MiB';
+      attr(
+        out,
+        'title',
+        new Bilingual(
+          rigs + ' 个动画实例 · ' + fx + ' 个发射器 · ' + lights + ' 个光源 · 贴图 ' + memory,
+          rigs + ' animated · ' + fx + ' emitters · ' + lights + ' lights · textures ' + memory,
+        ),
+      );
+    });
+    const focus =
+      walker || camera.position.distanceToSquared(controls.target) < 110 ** 2
+        ? camera.position
+        : controls.target;
+    current.inside.update(camera, current.arrival?.point ?? focus, dt, !!walker);
+  }
+  async function enterWalk(signal, immersive) {
+    const model = current;
+    const source = immersive ? worldSpawns(model.fid, signal) : null;
+    const pick = model.pins.selection();
+    let walker;
+    const arrival = { point: pick?.spawn, immersive };
+    try {
+      if (pick) {
+        model.arrival = arrival;
+        updateInterior(cam, 0);
+        if (immersive) await model.inside?.prime(pick.spawn, signal);
+        signal.throwIfAborted();
+      }
+      walker = await startWalk(model.course, scene, renderer.domElement, signal, shadow, pick, {
+        toast, changed:()=>walker?.controls?.update()
+      });
+    } finally {
+      if (model.arrival === arrival) model.arrival = null;
+    }
+    const spawns = await source;
+    if (signal.aborted || current !== model) {
+      walker.dispose();
+      throw new DOMException('Preview changed', 'AbortError');
+    }
+    if (pick) {
+      if (!walker.start) model.pins.fallback();
+      else {
+        if (pick.spawn.distanceTo(walker.start.spawn) > 0.35) toast('已调整到附近的安全位置');
+        pick.spawn.copy(walker.start.spawn);
+      }
+    }
+    walker.immersive = immersive;
+    if (immersive)
+      walker.population = population(
+        model.fid,
+        scene,
+        shadow,
+        walker,
+        model.course.world,
+        signal,
+        spawns,
+        model.sound,
+        model.decor,
+      );
+    model.walker = walker;
+    walker.controls=travelUI({signal,toast,getWalker:()=>walker});
+    // Both inn layouts share the upstairs guest room. This is a camera
+    // bookmark only. The lighting itself comes from the loaded geometry.
+    const visitWindow = [106747, 106851].includes(Number(model.fid)) ? () => {
+      const spot = safeStart(model.course.world, new T.Vector3(9, -5, 7.35), -2.8, walker.height);
+      if (!spot) return false;
+      walker.teleport({spawn: spot.spawn, yaw: -2.8});
+      return true;
+    } : null;
+    model.weather.walk(true, visitWindow);
+    walker.map = tourMap(model, walker, signal, toast);
+    model.pins.update(0);
+    grid.visible = shadow.visible = controls.enabled = false;
+    for (const mat of model.pack.materials.values()) mat.wireframe = false;
+  }
+  function exitWalk() {
+    if (!current?.walker) return;
+    current.weather.walk(false);
+    current.walker.dispose();
+    current.walker = null;
+    controls.enabled = shadow.visible = true;
+    grid.visible = $('grid').getAttribute('aria-pressed') === 'true';
+    for (const mat of current.pack.materials.values())
+      mat.wireframe = $('wire').getAttribute('aria-pressed') === 'true';
+  }
+  function resetWalk() {
+    current?.walker?.reset();
+  }
   // Keep at most one detached character while the next mount is loading.
   function clear(keepRider = false) {
+    exitWalk();
     controls.enabled = true;
     if (!current) return;
     if (current.rider) {
@@ -198,6 +323,8 @@ export function studio() {
       if (keepRider) parked = rider;
       else rider.fit.dispose();
     }
+    current.inside?.dispose();
+    current.pins?.dispose();
     dispose(current);
     current = null;
     renderer.renderLists.dispose();
@@ -211,12 +338,18 @@ export function studio() {
       parked.fit.dispose();
       parked = null;
     }
-    current = { root, pack, maps, bindings, building: !actor, ride: data.ride };
+    current = { fid, root, pack, maps, bindings, building: !actor, ride: data.ride };
     try {
       if (actor?.bones?.length && Object.keys(actor.clips).length) {
         rig = pack.createRig(actor, 'preview');
         current.rig = rig;
-      } else for (const mesh of actor ? [actor] : data.groups) root.add(new T.Mesh(...pack.geometry(mesh)));
+      } else {
+        for (const mesh of actor ? [actor] : data.groups) {
+          const part = new T.Mesh(...pack.geometry(mesh));
+          if (!actor) part.userData.airCaster = part.material.some((mat) => !mat.transparent);
+          root.add(part);
+        }
+      }
       for (const mat of pack.materials.values())
         mat.wireframe = $('wire').getAttribute('aria-pressed') === 'true';
       scene.add(root);
@@ -279,7 +412,15 @@ export function studio() {
         (s, obj) => s + obj.parts.reduce((total, p) => total + p[2] / 3, 0),
         0,
       );
-      return { data, triangles, missing, rig };
+      current.decor = data.decor;
+      current.sound = data.sound;
+      current.course = prepareWalk(data, pack);
+      current.weather = atmosphere(renderer, scene, sun, hemi, fid, { edge, course: current.course });
+      if (current.course) {
+        current.mapGroups = data.groups;
+        current.pins = waypoints(scene, renderer.domElement, cam, current, toast);
+      }
+      return { data, triangles, missing, rig, canWalk: !!current.course };
     } catch (e) {
       clear();
       throw e;
@@ -331,10 +472,7 @@ export function studio() {
         current.root.updateMatrixWorld(true);
         for (const mesh of silhouettes) {
           const n = mesh.geometry.attributes.position.count;
-          const step = Math.max(
-            1,
-            Math.ceil(n / (mesh === rig.mesh || mesh === rider.rig.mesh ? 720 : 100)),
-          );
+          const step = Math.max(1, Math.ceil(n / (mesh === rig.mesh || mesh === rider.rig.mesh ? 720 : 100)));
           for (let i = 0; i < n; i += step) {
             mesh.getVertexPosition(i, v).applyMatrix4(mesh.matrixWorld);
             const x = v.dot(rideRight),
@@ -442,6 +580,16 @@ export function studio() {
   }
   function render(dt, time, motionDt) {
     if (!current) return;
+    if (current.walker) {
+      current.walker.update(dt);
+      updateInterior(current.walker.camera, dt);
+      current.walker.population?.update(dt);
+      current.walker.map?.update(dt);
+      current.weather.update(current.walker.camera, current.walker);
+      renderer.render(scene, current.walker.camera);
+      current.weather.draw();
+      return;
+    }
     const { rig, rider } = current;
     // The rider breathes on its own cycle. A short gallop must not restart
     // that cycle every stride. When scrubbing, sample the requested time.
@@ -459,12 +607,16 @@ export function studio() {
     }
     current.meshEffects?.(current.clip, time, rig ? motionDt : dt);
     controls.update(dt);
+    updateInterior(cam, dt);
+    current.pins?.update(dt);
     if (current.fxGroup?.visible && (!rig || motionDt > 0 || current.refreshParticles)) {
       rig?.mesh.updateMatrixWorld(true);
       current.fx.update(rig ? motionDt : dt, time, current.clip);
       current.refreshParticles = false;
     } else if (current.fx && motionDt > 0 && !current.refreshParticles) resetParticles();
+    current.weather?.update(cam, null, cam.position.distanceTo(controls.target));
     renderer.render(scene, cam);
+    current.weather?.draw();
     if (current.fxGroup?.visible) current.bloom?.draw();
   }
   function clip(id, phase) {
@@ -484,5 +636,20 @@ export function studio() {
     controls.enabled = false;
     return renderer;
   }
-  return { clear, load, clip, render, fit, mapRenderer, changeSkin, resetParticles, setRider };
+  return {
+    cancelPick: () => current?.pins?.cancel(),
+    enterWalk,
+    exitWalk,
+    resetWalk,
+    clear,
+    load,
+    clip,
+    render,
+    fit,
+    mapRenderer,
+    shadow,
+    changeSkin,
+    resetParticles,
+    setRider,
+  };
 }

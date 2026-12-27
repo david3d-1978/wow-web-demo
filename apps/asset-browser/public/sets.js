@@ -1,37 +1,10 @@
-import { ui, attr, localizedOption, localizedText, matchesName } from './language.js';
-import * as T from 'three';
-import { OrbitControls } from '/three/OrbitControls.js';
+import { Bilingual, ui, attr, localizedOption, localizedText, matchesName } from './language.js';
+import { studio, studioActor } from './studio.js';
 import { resources } from './model-data.js';
-import { fitAvatar } from './fitting.js';
 import { controlsFor } from './gear-controls.js';
 import { tiersFor, preferredVariant, classLabel } from '/engine/rendering/raid-sets.js';
 const $ = (id) => document.getElementById(id);
-const canvas = $('view'),
-  scene = new T.Scene(),
-  camera = new T.PerspectiveCamera(29, 1, 0.025, 90);
-camera.up.set(0, 0, 1);
-const renderer = new T.WebGLRenderer({ canvas, alpha: true, antialias: true });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-const controls = new OrbitControls(camera, canvas);
-controls.enablePan = false;
-controls.enableDamping = true;
-controls.minDistance = 0.85;
-controls.maxDistance = 14;
-const key = new T.DirectionalLight(0xffedd4, 2.18),
-  rim = new T.DirectionalLight(0xabceff, 2.8);
-key.position.set(4, -3, 5);
-rim.position.set(-4, 2, 3);
-scene.add(key, rim, new T.HemisphereLight(0xfffaff, 0xc6ad98, 1.85));
-const platform = new T.Mesh(
-  new T.CylinderGeometry(0.86, 0.9, 0.055, 80),
-  new T.MeshStandardMaterial({ color: 0x273443, roughness: 0.72 }),
-);
-platform.rotation.x = Math.PI / 2;
-platform.position.z = -0.04;
-scene.add(platform);
-const edge = new T.Mesh(new T.RingGeometry(0.81, 0.817, 80), new T.MeshBasicMaterial({ color: 0xb29b69 }));
-edge.position.z = -0.01;
-scene.add(edge);
+const canvas = $('view'), { scene, camera, renderer, controls } = studio(canvas);
 let active,
   controller,
   kit,
@@ -41,6 +14,18 @@ let active,
   role = 0,
   helm = true,
   last = 0;
+// A user can leave for the map before the outfit finishes downloading.
+// Cancel that preview only for same-tab navigation.
+$('setMapRide').addEventListener('click', (e) => {
+  if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || e.defaultPrevented) return;
+  if (!$('progress').hidden) {
+    controller?.abort();
+    handsRequest?.abort();
+  }
+});
+window.addEventListener('pageshow', (e) => {
+  if (e.persisted && controller?.signal.aborted && selected) show(selected);
+});
 const message = (text) => {
   $('progress').hidden = !text;
   ui($('progress'), text);
@@ -69,31 +54,6 @@ renderer.setAnimationLoop((now) => {
   active.update(dt, camera);
   renderer.render(scene, camera);
 });
-function create(bundle, signal) {
-  const { root, data } = bundle;
-  const avatar = fitAvatar(bundle, scene, signal);
-  const rig = avatar.rig;
-  const previous = $('action').value;
-  $('action').replaceChildren();
-  for (const [id, name] of [
-    [0, '站立'],
-    [4, '行走'],
-    [5, '奔跑'],
-    [25, '战斗待机'],
-    [17, '单手攻击'],
-    [53, '施法'],
-    [67, '挥手'],
-    [91, '骑乘姿势'],
-  ])
-    if (rig.actions[id]) $('action').add(localizedOption(name, id));
-  if (rig.actions[previous] && [...$('action').options].some((x) => x.value === previous))
-    $('action').value = previous;
-  rig.play(Number($('action').value));
-  rig.mixer.update(0.1);
-  scene.add(root);
-  avatar.height = data.actor.bones[rig.sockets[11]][3] + 0.32;
-  return avatar;
-}
 async function changeHands() {
   if (!active) return;
   handsRequest?.abort();
@@ -119,7 +79,11 @@ function details(suit, missingCount) {
         icon.src = '/api/texture?mode=thumb&id=' + p.icon;
         icon.alt = '';
         ui(id, '#' + p.id);
-        attr(row, 'title', 'ItemDisplayInfo ' + p.display);
+        const title = 'ItemDisplayInfo ' + p.display;
+        const ids = p.fallback?.map((x) => x[2]).join(', ');
+        attr(row, 'title', ids
+          ? new Bilingual(title + ' · 借用同款配色 BLP ' + ids, title + ' · Alternate color BLP ' + ids)
+          : title);
         row.append(icon, localizedText(p.label), id);
         return row;
       }),
@@ -179,7 +143,7 @@ async function show(row) {
       bundle.maps.forEach((t) => t.dispose());
       return;
     }
-    active = create(bundle, signal);
+    active = studioActor(bundle, scene, signal, $('action'));
     reset();
     await changeHands();
   } catch (e) {
@@ -252,7 +216,7 @@ $('spin').onclick = () => {
 $('action').onchange = () => active?.rig.play(Number($('action').value));
 try {
   db = await (await fetch('/api/raids')).json();
-  kit = controlsFor(db, changeHands);
+  kit = await controlsFor(db, changeHands);
   $('race').value = kit.state.race;
   $('sex').value = kit.state.sex;
   helm = kit.state.helm;

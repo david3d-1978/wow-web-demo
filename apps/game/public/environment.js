@@ -1,10 +1,12 @@
 import * as T from '/three/three.module.js';
+import { weatherFront } from '/engine/rendering/transitions.js';
+import { regionLight } from '/engine/rendering/region.js';
 import { regionFor } from './atlas.js';
 import { darkness } from '/engine/rendering/materials.js';
-import { stormEffects } from './sky.js';
+import { stormEffects } from '/engine/rendering/sky.js';
 import { ambience } from './ambience.js';
 
-const names = { clear: '晴朗', rain: '降雨', storm: '雷雨' };
+const names = { clear: '晴朗', rain: '降雨', storm: '雷雨', snow: '降雪', fog: '浓雾' };
 const smooth = T.MathUtils.smoothstep;
 const color = (n) => new T.Color(n);
 // Local hour, horizon, zenith, direct light, sky bounce, ground bounce.
@@ -38,12 +40,20 @@ export function forecast(ms, region) {
       : 'clear';
 }
 
-export function environment({ world, human, mine, scene, cam, sky, sun, hemi, audio }) {
+export function environment({ renderer, world, human, mine, scene, cam, sky, sun, hemi, audio }) {
   const u = sky.material.uniforms;
   const fx = stormEffects(scene, cam);
+  const lighting = regionLight(scene, renderer, { game: true });
+  const glow = document.getElementById('sceneGlow'),
+    grade = document.getElementById('sceneGrade');
+  let palette;
   const sound = ambience(audio);
   const fog = scene.fog;
+  const weather = weatherFront(),
+    volume = document.getElementById('sceneVolume');
   const p = human.mesh.position;
+  const local = document.getElementById('useLocalSun'),
+    slider = document.getElementById('sunMinutes');
   const choice = document.getElementById('weatherMode'),
     clock = document.getElementById('localClock');
   let sampleAt = 0,
@@ -51,6 +61,7 @@ export function environment({ world, human, mine, scene, cam, sky, sun, hemi, au
     region = 37,
     mode,
     covered = false,
+    hall = false,
     area,
     cloud = 0,
     cave = 0;
@@ -63,18 +74,30 @@ export function environment({ world, human, mine, scene, cam, sky, sun, hemi, au
     sampleAt = 0;
     choice.blur();
   };
+  local.onchange = () => {
+    slider.disabled = local.checked;
+    sampleAt = 0;
+  };
+  slider.oninput = () => {
+    sampleAt = 0;
+  };
   function measure(now) {
     const time = new Date();
-    hour = time.getHours() + time.getMinutes() / 60 + time.getSeconds() / 3600;
+    if (local.checked) slider.value = time.getHours() * 60 + time.getMinutes();
+    const minutes = Number(slider.value);
+    hour = minutes / 60 + (local.checked ? time.getSeconds() / 3600 : 0);
+    world.musicHour = hour;
     const id = world.stream.area(p.x, p.y);
     if (id) region = regionFor(world.atlas.areas, id);
     const indoors = mine.active || mine.passage.shown;
     const room = !indoors && !human.airborne && !human.flying && id ? world.shelter(p) : null;
     world.inCave = !!room?.cave;
     covered = indoors || !!room?.covered;
+    hall = !!room?.hall;
     const next = choice.value === 'auto' ? forecast(time.getTime(), region) : choice.value;
     if (next !== mode) {
       mode = next;
+      weather.set(mode);
       strikeAt = mode === 'storm' ? now + 2400 : Infinity;
       if (!sampleAt) lastStrike = -Infinity;
     }
@@ -89,7 +112,11 @@ export function environment({ world, human, mine, scene, cam, sky, sun, hemi, au
           : zone + (night ? 'Night' : 'Day');
     if (area === 'inn') covered = true;
     const text =
-      time.toTimeString().slice(0, 5) + ' · ' + (area === 'cave' || mine.active ? '地下' : names[mode]);
+      String(Math.floor(minutes / 60)).padStart(2, '0') +
+      ':' +
+      String(minutes % 60).padStart(2, '0') +
+      ' · ' +
+      (area === 'cave' || mine.active ? '地下' : names[mode]);
     if (clock.textContent !== text) clock.textContent = text;
     if (now >= strikeAt) {
       lastStrike = now;
@@ -99,21 +126,29 @@ export function environment({ world, human, mine, scene, cam, sky, sun, hemi, au
         sound.thunder(now);
       }
     }
-    const rain = indoors || world.inCave || mode === 'clear' ? null : mode;
-    sound.update(now, area, rain, covered);
+    const rain = indoors || world.inCave || !['rain', 'storm'].includes(mode) ? null : mode;
+    const bed = !indoors && !world.inCave && world.spatial.ambient(id,night,area==='inn');
+    sound.update(now, area, rain, covered, bed && world.ambientIDs && bed!==world.ambientIDs[area]?bed:null);
+    if (!indoors) palette = lighting.sample(p, now, hour, cloud, grade.checked);
     sampleAt = now + 220;
   }
   function update(dt, now) {
     if (now >= sampleAt) measure(now);
     const below = mine.active || mine.passage.shown || world.inCave;
-    const target = mode === 'clear' ? 0 : mode === 'storm' ? 1 : 0.64;
-    cloud += (target - cloud) * (1 - Math.exp(-dt * 0.86));
+    const front = weather.advance(dt);
+    cloud = front.cloud;
     cave += ((world.inCave ? 1 : 0) - cave) * (1 - Math.exp(-dt * 4.5));
     const light = smooth(hour, 5, 7.7) * (1 - smooth(hour, 17.3, 20.9));
     darkness.value = below ? 1 : 1 - light * (1 - 0.42 * cloud);
     const flash =
       lightningAllowed && mode === 'storm' && !below && !covered ? Math.exp(-(now - lastStrike) / 170) : 0;
-    fx.update(now, covered || below ? 0 : cloud, flash, human.airborne || human.flying ? p.z - 18 : p.z);
+    fx.update(
+      now,
+      covered || below ? 0 : front.rain,
+      flash,
+      human.airborne || human.flying ? p.z - 18 : p.z,
+      covered || below ? 0 : front.snow,
+    );
     if (scene.fog !== fog) {
       // The instance and Moonbrook passage manage their own fog and visibility.
       sun.position.copy(sun.target.position).add(sunVector.set(12, 32, 68));
@@ -122,6 +157,7 @@ export function environment({ world, human, mine, scene, cam, sky, sun, hemi, au
       sun.color.copy(warm);
       hemi.color.copy(warm);
       hemi.groundColor.copy(rock);
+      lighting.update(cam, sky, fog, now, true);
       return;
     }
     const i = keys.findIndex((k) => k[0] > hour);
@@ -145,25 +181,25 @@ export function environment({ world, human, mine, scene, cam, sky, sun, hemi, au
       .lerp(cloudHorizon, cloud * 0.92)
       .lerp(flashColor, flash * 0.27)
       .lerp(stone, cave);
-    u.zenith.value
-      .copy(a[2])
-      .lerp(b[2], t)
-      .lerp(cloudHorizon.multiplyScalar(0.51), cloud)
-      .lerp(stone, cave);
+    u.zenith.value.copy(a[2]).lerp(b[2], t).lerp(cloudHorizon.multiplyScalar(0.51), cloud).lerp(stone, cave);
     u.wind.value = now * 0.000026;
     u.daylight.value = light;
     u.overcast.value = cloud;
     u.flash.value = flash;
+    if (palette && !below) {
+      u.horizon.value.lerp(palette[5], 0.76 * (1 - cloud * 0.44));
+      u.zenith.value.lerp(palette[3], 0.82 * (1 - cloud * 0.58));
+    }
     fog.color.copy(u.horizon.value);
     scene.background.copy(fog.color);
     const altitude = world.horizon.level;
     const clarity = (0.66 + 0.34 * light) * (1 - 0.51 * cloud);
     fog.near = T.MathUtils.lerp((100 + 100 * altitude) * clarity, 17, cave);
-    fog.far = T.MathUtils.lerp(
-      (244 + 530 * altitude) * (0.87 + 0.13 * light) * (1 - 0.39 * cloud),
-      79,
-      cave,
-    );
+    fog.far = T.MathUtils.lerp((244 + 530 * altitude) * (0.87 + 0.13 * light) * (1 - 0.39 * cloud), 79, cave);
+    if (!below) {
+      fog.near *= 1 - 0.78 * front.mist;
+      fog.far *= 1 - 0.58 * front.mist;
+    }
     sun.color
       .copy(a[3])
       .lerp(b[3], t)
@@ -175,18 +211,27 @@ export function environment({ world, human, mine, scene, cam, sky, sun, hemi, au
       .lerp(flashColor, cloud * 0.4)
       .lerp(warm, cave);
     hemi.groundColor.copy(a[5]).lerp(b[5], t).lerp(rock, cave);
-    hemi.intensity = T.MathUtils.lerp(
-      (0.98 + 0.87 * light) * (1 - 0.19 * cloud) + flash * 1.08,
-      1.32,
-      cave,
-    );
+    if (palette && !below) {
+      sun.color.lerp(palette[1], 0.64);
+      hemi.color.lerp(palette[2], 0.52);
+      hemi.groundColor.lerp(palette[6], 0.48);
+      if (palette[7] > 10) fog.far = Math.max(fog.near + 12, Math.min(fog.far, palette[7] * (1 + altitude)));
+    }
+    lighting.update(cam, sky, fog, now, below, front.mist, volume.checked);
+    hemi.intensity = T.MathUtils.lerp((0.98 + 0.87 * light) * (1 - 0.19 * cloud) + flash * 1.08, 1.32, cave);
   }
   return {
     update,
     fx,
+    draw() {
+      lighting.draw(glow.checked, grade.checked);
+    },
+    get region() {
+      return lighting.state;
+    },
     sound,
     get state() {
-      return { hour, mode, covered, area, cloud, cave, flash: u.flash.value, night: darkness.value };
+      return { hour, mode, covered, hall, area, cloud, cave, flash: u.flash.value, night: darkness.value };
     },
   };
 }

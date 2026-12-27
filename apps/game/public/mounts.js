@@ -1,28 +1,38 @@
 import * as T from '/three/three.module.js';
-import { horses, collected, speedText, journalEntries, journalID } from './mount-data.js';
-import { piloting } from './piloting.js';
+import { horses, collected, speedText, journalEntries, journalID, sourceTypes } from './mount-data.js';
+import { piloting } from '/engine/animation/piloting.js';
 import { wardrobe } from './wardrobe.js';
-import { showcase, saddlePosition, configureRide, releaseRig } from './mount-view.js';
+import { showcase } from './mount-view.js';
+import { saddlePosition, configureRide, releaseRig, groundMotion, summon } from '/engine/animation/riding.js';
+import { mountSounds } from '/engine/animation/mount-audio.js';
 
 const $ = (id) => document.getElementById(id);
 const pageSize = 5;
-const groundActions = {
-  0: 'stand',
-  4: 'walk',
-  5: 'run',
-  13: 'back',
-  37: 'jumpStart',
-  38: 'jump',
-  39: 'jumpEnd',
-};
 export function createMounts({ human, world, combat, equipment, notice, grounded, closeOthers }) {
   const panel = $('mountJournal'),
     button = $('toggleMounts'),
     list = $('mountList');
   const { state } = equipment,
     { audio, bar } = combat;
+  const favorites = new Set(Array.isArray(state.favoriteMounts) ? state.favoriteMounts : []);
+  const filters = {
+    allMounts: () => true,
+    ownedMounts: (h) => collected(state, h.id),
+    missingMounts: (h) => !collected(state, h.id),
+    favoriteMounts: (h) => favorites.has(h.id),
+  };
+  const sourceFilter = $('mountSourceFilter');
+  for (const [value, name] of Object.entries(sourceTypes)) sourceFilter.add(new Option(name, value));
   const sets = wardrobe(world, human, equipment, audio);
-  const pilot = piloting({ human, world, combat, notice });
+  const cues = mountSounds({ game: audio, surface: () => world.footing(human.mesh.position) });
+  const pilot = piloting({
+    human,
+    world,
+    audio: cues,
+    notice,
+    hud: $('freeFlight'),
+    status: $('streamStatus'),
+  });
   const rider = new T.Group();
   human.mesh.add(rider);
   for (const b of human.bones) if (b.parent === human.mesh) rider.add(b);
@@ -36,14 +46,13 @@ export function createMounts({ human, world, combat, equipment, notice, grounded
     preview,
     shown = null,
     failed = null,
-    ownedOnly = false,
+    category = 'allMounts',
     page = 0;
-  let step = 0,
-    hoof = 0,
-    intent = 0,
+  let intent = 0,
     request,
     lookup,
     ready = false,
+    summonTime = 0,
     landingTime = 0;
   const isOpen = () => !panel.hidden && !sets.active;
   function index() {
@@ -55,7 +64,12 @@ export function createMounts({ human, world, combat, equipment, notice, grounded
           return r.json();
         })
         .then((rows) => {
-          catalog = journalEntries(rows, state);
+          // The full catalog can arrive between opening the journal and the
+          // first click. Preserve the identity of the already previewed mounts.
+          catalog = journalEntries(rows, state).map((h) => {
+            const existing = byID.get(h.id);
+            return existing ? Object.assign(existing, h) : h;
+          });
           byID = new Map(catalog.map((h) => [h.id, h]));
           ready = true;
           bar.setMountCatalog(byID);
@@ -150,15 +164,67 @@ export function createMounts({ human, world, combat, equipment, notice, grounded
   function filtered() {
     const q = $('mountSearch').value.trim().toLowerCase();
     const kind = $('mountType').value;
-    return catalog.filter(
-      (h) =>
-        (!ownedOnly || collected(state, h.id)) &&
-        (!kind || !!h.airSpeed === (kind === 'flying')) &&
-        (!q ||
-          h.label.toLowerCase().includes(q) ||
-          h.alias?.toLowerCase().includes(q) ||
-          String(h.display ?? '').includes(q)),
-    );
+    const matches = [],
+      related = [];
+    for (const h of catalog) {
+      if (!filters[category](h) || (kind && !!h.airSpeed !== (kind === 'flying'))) continue;
+      const method = sourceFilter.value;
+      if (method === 'local') {
+        if (!h.questReward) continue;
+      } else if (method && !h.acquisition?.types.includes(method)) continue;
+      if (
+        !q ||
+        h.label.toLowerCase().includes(q) ||
+        h.alias?.toLowerCase().includes(q) ||
+        h.dbID?.includes(q) ||
+        String(h.display ?? '').includes(q)
+      ) {
+        matches.push(h);
+      } else if (h.source?.toLowerCase().includes(q) || h.acquisition?.text.toLowerCase().includes(q)) {
+        related.push(h);
+      }
+    }
+    return matches.concat(related);
+  }
+  // ItemSparse is large. Resolve only barter costs, without reselecting a
+  // mount or restarting the current preview when the lookup completes.
+  let itemNames, itemRequest;
+  function showSources(h) {
+    const panel = $('horseSource');
+    const scroll = panel.dataset.sourceFor === h?.id ? panel.scrollTop : 0;
+    panel.dataset.sourceFor = h?.id ?? '';
+    panel.replaceChildren();
+    if (!h) return;
+    function line(title, text, demo = false) {
+      const row = document.createElement('div');
+      const tag = document.createElement('b');
+      tag.textContent = title;
+      if (demo) tag.className = 'demoSource';
+      const detail = document.createElement('span');
+      detail.textContent = text;
+      row.append(tag, detail);
+      panel.append(row);
+    }
+    if (h.source) line('演示', h.source, true);
+    if (h.mode === 'ability') line('技能', '无独立坐骑模型');
+    if (h.mode === 'form') line('变身', '骑乘时变为该形态');
+    if (h.dbID) {
+      const text = h.acquisition?.text || '客户端未提供获取说明';
+      if (text.includes('物品 #') && !itemRequest) {
+        itemRequest = fetch('/data/mount-items.json', { cache: 'no-store' })
+          .then((r) => (r.ok ? r.json() : {}))
+          .catch(() => ({}))
+          .then((names) => {
+            itemNames = names;
+            if (isOpen()) showSources(selected);
+          });
+      }
+      for (const section of text.split('\n\n')) {
+        const value = section.replace(/物品 #(\d+)/g, (ref, key) => itemNames?.[key] ?? ref);
+        line('原版', value.split('\n').join(' · '));
+      }
+    }
+    panel.scrollTop = scroll;
   }
   function filter(reset = true) {
     const rows = filtered();
@@ -172,9 +238,8 @@ export function createMounts({ human, world, combat, equipment, notice, grounded
     if (!isOpen()) return;
     const rows = filtered();
     const owned = catalog.filter((h) => collected(state, h.id));
-    $('mountCount').textContent = '已收集　' + owned.length + ' / ' + catalog.length;
-    $('allMounts').setAttribute('aria-pressed', !ownedOnly);
-    $('ownedMounts').setAttribute('aria-pressed', ownedOnly);
+    $('mountCount').textContent = '已获得　' + owned.length + ' / ' + catalog.length;
+    for (const id of Object.keys(filters)) $(id).setAttribute('aria-pressed', category === id);
     $('mountPage').textContent = rows.length
       ? page + 1 + ' / ' + Math.ceil(rows.length / pageSize) + ' 页 · ' + rows.length + ' 项'
       : '0 项';
@@ -186,23 +251,23 @@ export function createMounts({ human, world, combat, equipment, notice, grounded
       const row = document.createElement('button');
       row.dataset.mount = h.id;
       row.classList.toggle('locked', !unlocked);
+      row.classList.toggle('favorite', favorites.has(h.id));
       row.classList.toggle('epic', h.speed === 2);
       row.setAttribute('aria-pressed', selected === h);
       row.innerHTML = '<img draggable="false" alt=""><span><strong></strong><small></small></span>';
       row.querySelector('img').src = '/data/' + h.id + '.webp';
       row.querySelector('strong').textContent = row.title = h.label;
+      const method = h.acquisition?.types.find((code) => code === sourceFilter.value);
+      const sourceLabel = method
+        ? sourceTypes[method]
+        : h.questReward
+          ? '演示任务'
+          : (h.localSource ?? sourceTypes[h.acquisition?.types[0]]);
       row.querySelector('small').textContent =
         (h.airSpeed ? '飞行' : '地面') +
         ' · ' +
-        (h.locked
-          ? '不可用'
-          : current === h
-            ? '骑乘中'
-            : unlocked
-              ? '已收集'
-              : h.collectible
-                ? '未收藏'
-                : (h.airSpeed ? 8 : 7) + ' 级任务');
+        (current === h ? '骑乘中' : unlocked ? '已获得' : '未获得') +
+        (h.locked ? ' · 无模型' : sourceLabel ? ' · ' + sourceLabel : '');
       if (unlocked && !h.locked) bar.bindDrag(row, h.id);
       row.onclick = () => {
         if (h !== shown) select(h);
@@ -218,12 +283,13 @@ export function createMounts({ human, world, combat, equipment, notice, grounded
     const available = h && collected(state, h.id);
     const collect = $('collectMount'),
       summon = $('summonHorse');
-    collect.hidden = !h?.collectible;
-    collect.disabled = !h || h === current || (!available && shown !== h);
-    collect.textContent = available ? '取消收藏' : '收藏';
+    const favorite = favorites.has(h?.id);
+    collect.hidden = !h;
+    collect.setAttribute('aria-pressed', favorite);
+    collect.textContent = favorite ? '★ 取消标星' : '☆ 标星';
     summon.disabled = !available || shown !== h;
     summon.textContent = !available
-      ? '未收集'
+      ? '未获得'
       : current !== h
         ? '召唤坐骑'
         : human.airborne
@@ -234,14 +300,8 @@ export function createMounts({ human, world, combat, equipment, notice, grounded
     $('horseName').textContent = h?.label ?? '';
     $('horseName').classList.toggle('epic', h?.speed === 2);
     $('horseSpeed').textContent = h ? speedText(h) : '';
-    $('horseSource').textContent =
-      h?.mode === 'ability'
-        ? '角色技能 · 无独立坐骑模型'
-        : h?.mode === 'form'
-          ? '变身形态 · 空格起飞 · X 下降'
-          : h
-            ? h.source + (h.airSpeed ? '　空格起飞 · X 下降' : '')
-            : '';
+    $('horseDisplay').textContent = h?.display ? (h.placeholder ? '测试 · ' : '') + '展示 ' + h.display : '';
+    showSources(h);
     $('horseState').textContent = !h
       ? ''
       : h.locked
@@ -254,9 +314,7 @@ export function createMounts({ human, world, combat, equipment, notice, grounded
               ? '正在骑乘'
               : available
                 ? '可拖入动作栏'
-                : h.collectible
-                  ? '收藏后可召唤'
-                  : '尚未收集';
+                : '仅供预览';
   }
   function close() {
     if (panel.hidden) return false;
@@ -279,7 +337,8 @@ export function createMounts({ human, world, combat, equipment, notice, grounded
     if (current) selected = current;
     $('mountSearch').value = '';
     $('mountType').value = '';
-    if (ownedOnly && !collected(state, selected?.id)) ownedOnly = false;
+    sourceFilter.value = '';
+    if (!selected || !filters[category](selected)) category = 'allMounts';
     switchTab(false);
     index();
     audio.play('bookOpen');
@@ -303,14 +362,12 @@ export function createMounts({ human, world, combat, equipment, notice, grounded
   }
   $('setTab').onclick = () => switchTab(true);
   $('mountTab').onclick = () => switchTab(false);
-  $('ownedMounts').onclick = () => {
-    ownedOnly = true;
-    filter();
-  };
-  $('allMounts').onclick = () => {
-    ownedOnly = false;
-    filter();
-  };
+  for (const id of Object.keys(filters)) {
+    $(id).onclick = () => {
+      category = id;
+      filter();
+    };
+  }
   $('mountPrev').onclick = () => {
     page--;
     filter(false);
@@ -326,10 +383,12 @@ export function createMounts({ human, world, combat, equipment, notice, grounded
       if (isOpen()) filter();
     }, 180);
   };
-  $('mountType').onchange = () => {
-    filter();
-    $('mountType').blur();
-  };
+  for (const select of [$('mountType'), sourceFilter]) {
+    select.onchange = () => {
+      filter();
+      select.blur();
+    };
+  }
   $('mountSearch').onkeydown = (e) => {
     if (e.code === 'Enter' && !e.isComposing) e.target.blur();
   };
@@ -338,26 +397,22 @@ export function createMounts({ human, world, combat, equipment, notice, grounded
   $('summonHorse').onclick = () => use(selected.id);
   $('collectMount').onclick = () => {
     const h = selected;
-    if (!h?.collectible || h === current) return;
-    const ids = new Set(state.collectedMounts ?? []);
-    if (!ids.delete(h.id)) {
-      if (shown !== h) return;
-      ids.add(h.id);
-    }
-    state.collectedMounts = [...ids];
-    bar.sync();
+    if (!h) return;
+    if (!favorites.delete(h.id)) favorites.add(h.id);
+    state.favoriteMounts = [...favorites];
     equipment.persist();
     audio.play('pickupSkill');
     filter(false);
   };
   function dismount(keep) {
     if (!current) return;
+    cues.clear();
     if (human.airborne) pilot.reset();
     if (current.personal) {
       releaseRig(herd.get(current.id));
       herd.delete(current.id);
     } else herd.get(current.id).mesh.visible = false;
-    landingTime = 0;
+    summonTime = landingTime = 0;
     current = null;
     trim(keep);
     human.mount = null;
@@ -429,12 +484,14 @@ export function createMounts({ human, world, combat, equipment, notice, grounded
     human.meal = null;
     human.lock = 0;
     human.shadow.scale.setScalar(1.65);
-    step = 0;
+    // MountSummon is a one-shot on the mount skeleton. The rider follows
+    // its animated saddle throughout, including the first rendered frame.
+    summonTime = summon(horse, h);
     human.play(h.posture ?? 91);
     human.mixer.update(0.12);
     button.classList.add('riding');
     button.querySelector('img').src = '/data/' + id + '.webp';
-    audio.play(h.airSpeed ? 'gryphon' : 'whinny');
+    cues.summon(h, horse);
     close();
     notice(h.label + '　' + (h.airSpeed ? '空格起飞 · X 下降 · 松开悬停' : speedText(h)));
   }
@@ -449,28 +506,32 @@ export function createMounts({ human, world, combat, equipment, notice, grounded
       return;
     }
     const horse = herd.get(current.id);
+    if (human.airborne || base !== 0) summonTime = 0;
     if (human.airborne) {
       pilot.animate(horse, dt);
+      cues.update(dt, base, true);
       if (!human.airborne) landingTime = horse.duration(current.actions?.land);
       sit(horse);
       return;
     }
     horse.mesh.position.copy(human.mesh.position);
     horse.mesh.rotation.set(0, 0, human.mesh.rotation.z);
+    if (summonTime > 0) {
+      summonTime = Math.max(0, summonTime - dt);
+      horse.mixer.update(dt);
+      cues.update(dt, base);
+      sit(horse);
+      return;
+    }
     const moving = [4, 5, 13].includes(base);
     // Both horses have WalkBackwards (13). Reversing the whole mixer
     // prevents the new action's fade-in from ever completing.
-    const a = current.actions;
     if (moving) landingTime = 0;
-    const motion = a?.[groundActions[base]];
-    horse.play(landingTime > 0 ? a.land : (motion ?? (horse.duration(base) ? base : (a?.stand ?? 0))));
+    horse.play(groundMotion(horse, current, base, landingTime > 0));
     landingTime = Math.max(0, landingTime - dt);
     const rate = moving ? (base === 5 ? current.speed * 0.76 : current.speed * 0.68) : 1;
     horse.mixer.update(dt * rate);
-    if (moving && (step -= dt * rate) <= 0) {
-      if (!current.airSpeed) audio.play(++hoof % 2 ? 'hoof1' : 'hoof2');
-      step = base === 5 ? 0.24 : 0.4;
-    }
+    cues.update(dt * rate, base);
     sit(horse);
   }
   function sit(mount) {
@@ -481,6 +542,14 @@ export function createMounts({ human, world, combat, equipment, notice, grounded
   }
   return {
     pilot,
+    special() {
+      if (!current || human.airborne || !grounded() || summonTime > 0) return;
+      summonTime = cues.special();
+      if (!summonTime) notice('当前坐骑没有可用的特殊动作');
+    },
+    get soundStats() {
+      return cues.stats;
+    },
     sets,
     sit,
     unseat: () => rider.position.setScalar(0),

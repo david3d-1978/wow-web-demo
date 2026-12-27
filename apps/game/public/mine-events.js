@@ -41,6 +41,7 @@ export function mineEvents({ world, scene, human, combat, notice, alarm }) {
   const gates = doors.map(([kind, index, xyz, yaw, name]) => {
     const rig = object(kind === 'blast' ? 'ironGate' : 'gate', xyz, yaw);
     const blocker = new T.Mesh(wall, mat);
+    blocker.userData.building = true;
     blocker.position.copy(rig.mesh.position);
     blocker.position.z += 3.5;
     blocker.rotation.z = yaw;
@@ -72,7 +73,7 @@ export function mineEvents({ world, scene, human, combat, notice, alarm }) {
     }
     gate.rig.trigger(blast ? 150 : 148);
     gate.opening = blast ? 1.1 : 1.7;
-    audio.play(blast ? 'gateBlast' : 'gateOpen');
+    audio.play(blast ? 'gateBlast' : 'gateOpen', 1, world.spatial?.reflectionSend);
   }
   function target() {
     if (done.has('blast') || fuse || boom || !combat.alive) return null;
@@ -125,7 +126,7 @@ export function mineEvents({ world, scene, human, combat, notice, alarm }) {
       flash.position.lerp(iron.rig.mesh.position, 0.16);
       flash.intensity = 3 + Math.sin(fuse * 32);
       if (!fuse) {
-        audio.play('cannonFire');
+        audio.play('cannonFire', 1, world.spatial?.reflectionSend);
         boom = 0.38;
         flash.intensity = 120;
         world.spell('strike', cannon, 0.55, 1.8);

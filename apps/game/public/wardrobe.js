@@ -119,6 +119,7 @@ export function wardrobe(world, human, equipment, audio) {
         btn.dataset.item = p.id;
         btn.append(img, p.label);
         btn.title = p.label + ' · #' + p.id + ' · 展示 ' + p.display;
+        if (p.fallback) btn.title += ' · 部分贴图借用同款配色';
         btn.onmouseenter = () => {
           $('setDetail').textContent = btn.title;
         };

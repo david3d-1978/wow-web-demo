@@ -57,7 +57,7 @@
 
 ## 下载
 
-下方的独立下载包仍为 **v2026.12.21.1**。要体验截图中的坐骑藏品、T36 试穿和双语界面，请使用 [main 分支源码](https://github.com/david3d-1978/wow-web-demo/archive/refs/heads/main.zip)，按[快速开始](#快速开始)配置。
+**v2026.12.27** 的两个应用均支持中文和英文正式服客户端。资源浏览器可切换中英文界面，新增[武器与盾牌藏品](docs/weapons.md)、套装试骑、地图飞行和建筑内部漫游。游戏支持查看坐骑来源，并改进了弓箭动画、场景光照和空间音效。也可下载包含两个应用的 [main 分支源码](https://github.com/david3d-1978/wow-web-demo/archive/refs/heads/main.zip)。
 
 | 应用 | 独立下载 | Windows 启动 | 本机入口 |
 | --- | --- | --- | --- |
@@ -66,7 +66,13 @@
 
 [发行说明与 SHA-256 校验值](https://github.com/david3d-1978/wow-web-demo/releases/latest) · [游戏操作](#玩法) · [资源浏览器指南](docs/asset-browser.md) · [角色与存档](docs/characters.md) · [项目开发历程](docs/development-history.md) · [资源浏览器开发历程](docs/asset-browser-history.md)
 
-## v2026.12.21.1 更新
+## v2026.12.27 更新
+
+- **武器与盾牌**。打开[武器藏品](http://127.0.0.1:5189/weapons)，按名称、编号、类型或品质查找装备。选一把弓试试拉弓和发射，或带着剑盾、套装去试骑。详见[特效检查报告](docs/weapon-audit.md)。
+- **地图与建筑漫游**。角色可以骑乘、飞行、进入建筑并在多楼层小地图上选点。安装[可选世界索引](docs/world-population.md)后可看到附近居民、巡逻守卫和生物。
+- **光照与声音**。两个应用共用天气、体积雾、室内光柱和空间音效。进出旅店时，可观察光线变化并听到室外声音逐渐减弱。
+
+### 上一版 v2026.12.21.1
 
 - **暴风城进城更平稳。** 密集地块分批上传贴图，提前准备着色器，减少第一次看到建筑和新材质时的停顿。初次加载仍需等待本机转换，性能会随硬件和视角变化。详见[长帧测量与取舍](docs/resources.md#暴风城进城时的长帧)。
 - 游戏支持按角色保存[火鹰坐骑](docs/mounts-and-streaming.md#角色专属坐骑火鹰)，已拥有的角色可以按 J 召唤，首次使用时加载模型。
@@ -85,7 +91,7 @@
 
 两个应用都支持读取简体中文（`zhCN`）、英语（`enUS` / `enGB`）及中英文双语安装。单语用户无需补装另一种语言。双语客户端可在启动前设置 `WOW_LOCALE` 选择资源语言。资源浏览器的界面可另行切换，WowDemo 的任务与操作界面仍为中文。详见[客户端语言和回退规则](docs/client-locales.md)。
 
-本机实测环境为 Windows、Chrome 和简体中文正式服 12.1.7.71423。英文与双语组合使用模拟名称表测试。其他客户端版本的文件编号或格式可能不同。运行时游戏客户端可以保持关闭。项目不连接游戏服务器，无需输入战网账号或密码。安装路径保存在本机 `wow.local.txt`，也可通过 `WOW_HOME` 指定。移动客户端后执行 `npm run configure` 重新设置。
+本机实测环境为 Windows、Chrome 和简体中文正式服 12.1.7.71586。英文与双语组合使用模拟名称表测试。其他客户端版本的文件编号或格式可能不同。运行时游戏客户端可以保持关闭。项目不连接游戏服务器，无需输入战网账号或密码。安装路径保存在本机 `wow.local.txt`，也可通过 `WOW_HOME` 指定。移动客户端后执行 `npm run configure` 重新设置。
 
 ## 两个应用，共用一个引擎
 
@@ -110,7 +116,7 @@
 | 矿洞与任务 | [金牙与波尼斯的项链](docs/kobold-mines.md) · [西部荒野](docs/westfall.md) · [死亡矿井](docs/deadmines.md) |
 | 城市、地图与旅行 | [暴风城](docs/stormwind.md) · [世界地图](docs/world-map.md) · [坐骑](docs/mounts-and-streaming.md) · [航线](docs/flight.md) · [自由飞行](docs/free-flight.md) |
 | 天空、灯光和声音 | [昼夜与天气](docs/environment.md) · [区域音乐](docs/music.md) |
-| 资源与性能 | [独立 Web 资源浏览器](docs/asset-browser.md)（`npm run browser`） · [生物贴图检查报告](docs/creature-audit.md) · [CASC 与内存预算](docs/resources.md) · [按资源编号定位文件](docs/asset-lookup.md) |
+| 资源与性能 | [独立 Web 资源浏览器](docs/asset-browser.md)（`npm run browser`） · [穿着套装骑乘探索地图与建筑](docs/asset-browser.md#穿着套装探索地图) · [在地图中探索居民与生物](docs/world-population.md#资源浏览器地图漫游) · [在藏品页查看坐骑获取方式](docs/asset-browser.md#查看坐骑获取方式) · [生物贴图检查报告](docs/creature-audit.md) · [CASC 与内存预算](docs/resources.md) · [按资源编号定位文件](docs/asset-lookup.md) |
 
 ## 玩法
 
@@ -243,7 +249,7 @@
 
 ### 坐骑和东路试骑
 
-按 **J** 打开[坐骑藏品](docs/mounts-and-streaming.md#从图鉴收藏坐骑)。按客户端名称搜索，例如「堕落火鹰」或 `Corrupted Fire Hawk`，按地面或飞行筛选。预览当前角色骑乘效果，拖动旋转，滚轮缩放。图鉴坐骑点「收藏」后可召唤，收藏和快捷栏随角色保存。棕色马默认已收集，地面移动速度提高 60%。选择「召唤坐骑」，或把列表中的坐骑图标拖到动作栏。攻击、施放战士技能、进入战斗或按 Home 回镇会自动下马。
+按 **J** 打开[坐骑藏品](docs/mounts-and-streaming.md#从图鉴收藏坐骑)。在「全部来源」里筛选商人、任务或掉落，也可以搜索「巫妖王」查看「无敌」。[获取方式](docs/mounts-and-streaming.md#获取方式与来源搜索)分开显示原版说明和演示任务。按客户端名称搜索，例如「堕落火鹰」或 `Corrupted Fire Hawk`，按地面或飞行筛选。预览当前角色骑乘效果，拖动旋转，滚轮缩放。未获得的坐骑也能预览和标星。带有专用召唤动作的坐骑可点「上马」预览，获得后在游戏里召唤时也会自动播放。标星和快捷栏随角色保存。棕色马默认已获得，地面移动速度提高 60%。选择「召唤坐骑」，或把列表中的坐骑图标拖到动作栏。攻击、施放战士技能、进入战斗或按 Home 回镇会自动下马。
 
 达到 7 级后找马厩管理员艾登接受「东路试骑」。骑上棕色马，沿镇东大路绕过旅店，按小地图金色菱形和屏幕方向提示前往试骑点。进入金色圆环后可以按 Home 回镇交付。千金马直接加入藏品，背包已满也可领取。解锁记录和快捷栏随角色存档保留。
 

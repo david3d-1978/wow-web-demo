@@ -35,7 +35,9 @@ try {
         const { x, y } = human.mesh.position,
           stream = world.stream;
         return (
+          // The shared texture pool also owns nearby database appearances.
           !stream.loading &&
+          demo.population.settled &&
           stream.at(x, y) &&
           (x === -25 ? stream.active.size === 4 : stream.active.size === 1)
         );

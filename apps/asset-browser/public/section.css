@@ -148,6 +148,46 @@ header .brand:hover svg {
   opacity: 0.6;
   cursor: default;
 }
+#originFilter {
+  padding: 0 14px 10px;
+  border-bottom: 1px solid var(--line);
+}
+#mountSourceFilter {
+  width: 100%;
+  color: #bceade;
+  background: #202d33;
+  border: 1px solid #37534f;
+  border-radius: 6px;
+  padding: 6px 10px;
+  font-size: 13px;
+}
+#mountOrigin {
+  padding: 11px 15px;
+  border-bottom: 1px solid #32504b;
+  background: linear-gradient(120deg, #18332f, #19232d);
+  font-size: 13px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+#mountOrigin p {
+  white-space: pre-line;
+  margin: 4px 0 0;
+  color: #d3e3e1;
+}
+.originHeading {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  align-items: baseline;
+  color: #84e3c8;
+}
+.originHeading:not(:first-child) {
+  margin-top: 9px;
+}
+.originHeading small {
+  color: #9fbab7;
+  white-space: nowrap;
+}
 #riderGear {
   padding: 12px 15px 0;
   border-bottom: 1px solid #2f3b48;

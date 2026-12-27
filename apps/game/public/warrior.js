@@ -182,19 +182,16 @@ export function soundBank(sounds) {
     $('mute').setAttribute('aria-pressed', String(muted));
     $('mute').title = muted ? '开启音效' : '关闭音效';
   };
-  async function play(key, volume = 1) {
+  async function play(key, volume = 1, send) {
     if (!ctx || bus.gain.value === 0) return;
     const buffer = await buffers[key];
     if (!buffer) return;
     const source = ctx.createBufferSource();
     source.buffer = buffer;
-    if (volume === 1) source.connect(bus);
-    else {
-      const gain = ctx.createGain();
-      gain.gain.value = volume;
-      source.connect(gain);
-      gain.connect(bus);
-    }
+    const output = volume === 1 ? source : source.connect(ctx.createGain());
+    if (output !== source) output.gain.value = volume;
+    output.connect(bus);
+    if (send) output.connect(send);
     source.start();
     played.push(key);
     if (played.length > 20) played.shift();

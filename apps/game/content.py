@@ -9,6 +9,7 @@ import numpy as np
 from PIL import Image
 
 from engine.assets import prepare as conversion
+from engine.inspection.world_population import game_index_ready
 from engine.assets.prepare import (
     AVATARS,
     LOOKS,
@@ -40,7 +41,8 @@ from engine.formats.blp import blp
 from engine.assets.equipment import MOUNTS, SOUNDS, inventory_assets
 from engine.formats.atlas import assemble, atlas_metadata, records
 from engine.casc.archive import read, chunks, build
-from apps.game import tier_sets, rides
+from apps.game import tier_sets
+from engine.inspection import rides
 from engine.assets import raid_sets
 
 # CASC FileDataIDs only. The browser requests one track at a time.
@@ -623,12 +625,10 @@ def shared():
     }.items():
         save_image(blp(fid), f"{icon}.webp", lossless=True)
     sounds = {}
+    sound_ids = {}
     for name, fid in {
-        "gryphon": 551343,
+        **rides.MOUNT_SOUNDS,
         "falconer": 552149,
-        "takeoff": 551348,
-        "flap1": 564176,
-        "flap2": 564177,
         "guard": 552219,
         "guardAlt": 552229,
         "townswoman": 552141,
@@ -636,9 +636,6 @@ def shared():
         "billy": 552170,
         "baker": 552204,
         "stable": 552211,
-        "whinny": 552091,
-        "hoof1": 552087,
-        "hoof2": 552071,
         "greatsword": 567899,
         "greataxe": 567661,
         "maul": 567833,
@@ -707,8 +704,12 @@ def shared():
         ogg = read(fid)
         assert ogg.startswith(b"OggS")
         sounds[name] = pack(np.frombuffer(ogg, "B"), "B")
+        sound_ids[name] = fid
     info = dict(
         airways=airways(),
+        worldIndex=game_index_ready(),
+        soundIDs=sound_ids,
+        ambientIDs=AMBIENCE,
         equipment=equipment,
         spells=spells,
         sounds=sounds,

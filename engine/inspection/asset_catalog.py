@@ -17,6 +17,8 @@ from engine.inspection.mount_catalog import mount_mode
 from engine.inspection.mount_customization import customization
 from engine.inspection.listfile import rows
 from engine.inspection.localized import HAN, Localized
+from engine.inspection.mount_sources import by_display
+from engine.inspection.wmo_names import WmoNames, PATHS as WMO_PATHS
 from engine.casc.locales import BITS
 from engine.formats.binary import pair, u
 
@@ -178,6 +180,7 @@ class Catalog:
         self.lock = Lock()
         self.alternate = None
         self._names = None
+        self._wmos = None
         self._localized = None
         self._locale_lock = Lock()
 
@@ -189,6 +192,14 @@ class Catalog:
                     self._localized = Localized()
         return self._localized
 
+    @property
+    def wmos(self):
+        if self._wmos is None:
+            with self._locale_lock:
+                if self._wmos is None:
+                    self._wmos = WmoNames(self)
+        return self._wmos
+
     def at(self, i):
         return self.paths[self.offsets[i] : self.offsets[i + 1] - 1].decode()
 
@@ -197,7 +208,7 @@ class Catalog:
         i = int(self.keys.searchsorted(np.uint32(fid)))
         if i < len(self.keys) and self.keys[i] == fid:
             return self.at(i if self.order is None else int(self.order[i]))
-        return FEATURED.get(fid, ("", ""))[1]
+        return WMO_PATHS.get(fid) or FEATURED.get(fid, ("", ""))[1]
 
     def entry(self, fid):
         path = self.name(fid)
@@ -211,6 +222,11 @@ class Catalog:
         if index.locale != "zhCN" and names:
             label = names[0]
         data = dict(id=fid, path=path, label=label or (names[0] if names else ""))
+        if path.endswith(".wmo") and (entry := self.wmos.lookup(fid, path)):
+            zh, en, source, names = entry
+            data["wmoName"] = dict(zh=zh, en=en, source=source)
+            label = (zh if index.locale == "zhCN" else en) or en or zh
+            data["label"] = label
         if fid in self.localized.mounts:
             data["mount"] = True
             data["mountMode"] = mount_mode(fid)
@@ -230,8 +246,11 @@ class Catalog:
             and not entry["label"]
             and (tag in ("SFID", "SKID", "GFID") or "AFID" in tag)
         ):
-            if label := self.entry(source)["label"]:
-                entry.update(label=label, associated=True)
+            owner = self.entry(source)
+            if owner["label"]:
+                entry.update(label=owner["label"], associated=True)
+                if tag == "GFID" and "wmoName" in owner:
+                    entry["wmoName"] = owner["wmoName"]
         return dict(**entry, tag=tag)
 
     def matches(self, term):
@@ -242,23 +261,48 @@ class Catalog:
             yield self.ids[i], self.at(i)
             offset = self.offsets[i + 1]
 
-    def search_mounts(self, terms, page, translations):
+    def search_mounts(self, terms, page, translations, source="", favorites=None):
         # A model may represent many distinct mounts. Keep display IDs for
         # navigation even if the ordinary palette list merges equal textures.
         hits = []
         start = 32 * page
         mounts = self.localized.mounts
+        origins = by_display()
+        related = []
         featured = (514089, 124298, 125614, 340846)
         for fid in sorted(
             mounts, key=lambda k: featured.index(k) if k in featured else len(featured)
         ):
+            if favorites is not None and fid not in favorites:
+                continue
             path = self.name(fid)
             base = f"{fid} {path} {ALIASES.get(fid, ('',))[0]}".casefold()
             for display, record in mounts[fid].items():
+                choices = origins.get(display, {}).values()
                 for name in record["names"]:
                     text = f"{base} {display} {name.casefold()} {translations.get(name, '').casefold()}"
-                    if all(t in text for t in terms) and (path or available(fid)):
-                        hits.append((fid, display, name))
+                    matches = [
+                        v
+                        for v in choices
+                        if v["name"] == name and (not source or source in v["types"])
+                    ]
+                    if source and not matches:
+                        continue
+                    direct = all(t in text for t in terms)
+                    if not direct:
+                        # Require all words to match a single mount's source,
+                        # even for appearances shared by multiple Mount IDs.
+                        descriptions = (
+                            f"{text} {v['id']} {v['zh']} {v['en']}".casefold()
+                            for v in matches
+                        )
+                        if not any(
+                            all(t in desc for t in terms) for desc in descriptions
+                        ):
+                            continue
+                    if path or available(fid):
+                        (hits if direct else related).append((fid, display, name))
+        hits.extend(related)
         results = [
             dict(**self.entry(fid), mountDisplay=display, match=name)
             for fid, display, name in hits[start : start + 32]
@@ -266,13 +310,13 @@ class Catalog:
         return dict(results=results, more=len(hits) > start + 32, total=len(hits))
 
     @lru_cache(maxsize=64)
-    def search(self, q, kind, page, alternate=False):
+    def search(self, q, kind, page, alternate=False, source="", favorites=None):
         terms = q.casefold().replace("\\", "/").split()
         translations = (
             self.alternate(False) if alternate and terms and self.alternate else {}
         )
         if kind == "mount":
-            return self.search_mounts(terms, page, translations)
+            return self.search_mounts(terms, page, translations, source, favorites)
         suffix = TYPES[kind]
         if q.isascii() and q.isdecimal():
             fid = int(q)
@@ -291,7 +335,7 @@ class Catalog:
             alias = translations.get(name) or large.get(name)
             return (name + " " + alias if alias else name).casefold()
 
-        def add(fid, path, names=(), ext=""):
+        def add(fid, path, names=(), ext="", wmo=False):
             if fid in known or (suffix and not (path or "." + ext).endswith(suffix)):
                 return
             match = next(
@@ -302,26 +346,39 @@ class Catalog:
                 ),
                 None,
             )
-            if not match and not all(w in path for w in terms):
+            if not wmo and not match and not all(w in path for w in terms):
                 return
-            if not path and not available(fid):
+            if (not path or fid in WMO_PATHS) and not available(fid):
                 return
             known.add(fid)
             if not page * limit < len(known) <= end:
                 return
             entry = self.entry(fid)
+            if wmo:
+                match = names[0] if names else None
             if match and match != entry["label"]:
                 entry["match"] = match
             selected.append(entry)
 
         for fid, (label, path) in FEATURED.items():
-            add(fid, path, (label,))
-        if terms and (
-            chinese
-            or (
-                (index.locale != "zhCN" or translations or large)
-                and "/" not in q
-                and "." not in q
+            if not terms or not path.endswith(".wmo"):
+                add(fid, path, (label,))
+        if (kind == "wmo" or (kind == "all" and terms)) and len(known) <= end:
+            for fid, path, alias in self.wmos.matches(terms):
+                add(fid, path, (alias,) if alias else (), wmo=True)
+                if len(known) > end:
+                    break
+        if (
+            terms
+            and kind != "wmo"
+            and len(known) <= end
+            and (
+                chinese
+                or (
+                    (index.locale != "zhCN" or translations or large)
+                    and "/" not in q
+                    and "." not in q
+                )
             )
         ):
             localized = self.localized
@@ -431,7 +488,13 @@ def references(fid, buf):
                     add(target, tag)
             elif tag == "MOMT":
                 for i in range(0, len(block) - 63, 64):
-                    for offset in (12, 24, 36):
+                    shader = u(block, i + 4)
+                    offsets = (12, 24, 36)
+                    if shader == 23:
+                        offsets += (40, 44, 48, 52, 56, 60)
+                    elif shader == 22:
+                        offsets += (40, 44, 48)
+                    for offset in offsets:
                         add(u(block, i + offset), f"MOMT · {i // 64}")
             elif tag in ("MDDF", "MODF"):
                 for i in range(0, len(block), 36 if tag == "MDDF" else 64):
@@ -525,6 +588,8 @@ def inspect_file(catalog, fid):
         data["owner"] = catalog.entry(owner)
         if not data["label"] and data["owner"]["label"]:
             data.update(label=data["owner"]["label"], associated=True)
+            if "wmoName" in data["owner"]:
+                data["wmoName"] = data["owner"]["wmoName"]
     catalog.remember(fid, refs)
     return dict(
         **data,

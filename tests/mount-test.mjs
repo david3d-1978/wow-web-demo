@@ -75,6 +75,12 @@ try {
   }
   await key('6');
   await wait(() => demo.human.animation === 91);
+  await wait(() => demo.mounts.soundStats.sound && demo.mounts.soundStats.bytes > 0);
+  const special = page.waitForResponse((r) => r.url().includes('/data/sfx-1830439.ogg') && r.ok());
+  await key('z');
+  await wait(() => demo.mounts.activeRig?.animation === 94);
+  await special;
+  assert(await page.evaluate(() => demo.mounts.soundStats.bytes <= 4 * 1024 * 1024));
   await backUp('bayHorse');
   await key('6');
   await key('Home');

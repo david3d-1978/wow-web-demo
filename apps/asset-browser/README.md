@@ -1,6 +1,6 @@
 # CASC 资源浏览器
 
-按文件编号浏览本机 CASC，检查模型、动画、贴图、声音和引用关系。启动后可打开[火鹰](http://127.0.0.1:5189/#512303)或[闪金镇地块](http://127.0.0.1:5189/#777833)。首页提供[藏品](http://127.0.0.1:5189/collections)、[资源浏览器](http://127.0.0.1:5189/resources)和[地图](http://127.0.0.1:5189/maps)三个入口。进入藏品可查看坐骑，切至「套装」可按职业试穿 T1～T36，搭配武器、盾牌后点击「试骑坐骑」。也可直接打开[战士 T19 剑盾骑乘预览](http://127.0.0.1:5189/collections?raid=939&main=blade&off=lion#514089?mount=38046)。详见[使用指南](https://github.com/david3d-1978/wow-web-demo/blob/main/docs/asset-browser.md)。
+按文件编号浏览本机 CASC，检查模型、动画、贴图、声音和引用关系。启动后可打开[火鹰](http://127.0.0.1:5189/#512303)或[闪金镇地块](http://127.0.0.1:5189/#777833)。首页提供[藏品](http://127.0.0.1:5189/collections)、[资源浏览器](http://127.0.0.1:5189/resources)和[地图](http://127.0.0.1:5189/maps)三个入口。进入藏品可查看坐骑，切至「套装」可按职业试穿 T1～T36，在[武器与盾牌](http://127.0.0.1:5189/weapons)中按名称、编号、类型和品质搭配装备后点击「试骑坐骑」。也可直接打开[战士 T19 剑盾骑乘预览](http://127.0.0.1:5189/collections?raid=939&main=blade&off=lion#514089?mount=38046)。详见[使用指南](https://github.com/david3d-1978/wow-web-demo/blob/main/docs/asset-browser.md)。
 
 使用 Node.js 24、Python 3.12 和已安装的 WoW 正式服客户端。将独立 ZIP 完整解压到可写目录，在包含 `Setup.cmd` 的目录运行命令。首次安装依赖需要网络。
 

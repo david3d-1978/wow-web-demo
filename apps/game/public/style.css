@@ -236,6 +236,17 @@ button:hover {
   color: #ffe396;
   font-weight: bold;
 }
+#sunClock, #glowControls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 8px 0;
+  color: #ffdc83;
+}
+#sunClock input, #glowControls input {
+  accent-color: #eeb659;
+}
+#sunMinutes { flex: 1; }
 #weatherControls {
   display: flex;
   justify-content: space-between;

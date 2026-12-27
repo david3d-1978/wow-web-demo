@@ -30,6 +30,7 @@ const combiners = {
   25: ['mix(2.*a.rgb*b.rgb,a.rgb,a.a)*(1.-glowAmount)', null, 'c.rgb*glowAmount'],
   26: ['crossfade.rgb', 'crossfade.a'],
   27: ['mix(mix(2.*a.rgb*b.rgb,c.rgb,c.a),a.rgb,a.a)'],
+  28: ['crossfade.rgb', 'crossfade.a*d.a'],
   29: ['mix(a.rgb,b.rgb,b.a)'],
   33: ['a.rgb', 'a.a'],
   36: ['a.rgb*b.rgb', 'a.a*b.a'],
@@ -63,11 +64,11 @@ export function layeredMaterial(mat, maps, fx, mode) {
   const recipe = combiners[pixel];
   if (!recipe) return;
   const [color, coverage, emission] = recipe;
-  const layers = [null, fx.env ?? fx.overlay, fx.glow];
+  const layers = [null, fx.env ?? fx.overlay, fx.glow, fx.coverage];
   const matrices = fx.uvRefs?.map((ref) => (ref < 0 ? null : new T.Matrix3()));
   if (matrices) mat.userData.uvMatrices = matrices;
   const weights = new T.Vector2(1, 1);
-  if ([15, 20, 23, 25, 26].includes(pixel)) mat.userData.layerWeights = weights;
+  if ([15, 20, 23, 25, 26, 28].includes(pixel)) mat.userData.layerWeights = weights;
   const reflect = coords.includes('E');
   const mask = fx.mask !== undefined;
   const key = [pixel, coords, mode === 0, edge, mask, fx.wrap, fx.uvRefs?.map((i) => i >= 0)].join('/');
@@ -112,7 +113,7 @@ export function layeredMaterial(mat, maps, fx, mode) {
         uv = '(' + matrix + '*vec3(' + uv + ',1.)).xy';
       }
       setup += 'layerCoord' + i + '=' + uv + ';\n';
-      read += 'vec4 ' + 'abc'[i] + '=texture2D(' + sampler + ',' + coord(i, fx.wrap[i], sampler) + ');\n';
+      read += 'vec4 ' + 'abcd'[i] + '=texture2D(' + sampler + ',' + coord(i, fx.wrap[i], sampler) + ');\n';
     }
     if (mask) {
       fragment += 'uniform sampler2D baseMask;\n';
@@ -120,7 +121,7 @@ export function layeredMaterial(mat, maps, fx, mode) {
       read += 'a.a=texture2D(baseMask,' + coord(0, fx.wrap[0], 'baseMask') + ').r;\n';
     }
     if (pixel === 25) read += 'float glowAmount=clamp(c.a*layerWeights.y,0.,1.);';
-    if (pixel === 26) read += 'vec4 crossfade=mix(mix(a,b,layerWeights.x),c,layerWeights.y);';
+    if (pixel === 26 || pixel === 28) read += 'vec4 crossfade=mix(mix(a,b,layerWeights.x),c,layerWeights.y);';
     if (edge) read += 'diffuseColor*=layerFade;';
     read += 'diffuseColor.rgb*=' + color + ';';
     if (mode !== 0 && coverage) read += 'diffuseColor.a*=(' + coverage + ');';

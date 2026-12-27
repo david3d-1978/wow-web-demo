@@ -112,6 +112,24 @@ try {
     assert.deepEqual(first.slice(0, 3), [true, 'b205', 6]);
     assert.equal(first[3].length, 7);
     assert(first[4]);
+    // Check the actual emitter matrices after the engine's M2 axis conversion.
+    // The three mist sources must accelerate parallel to the blade and stay
+    // attached even while the character rotates the weapon.
+    const mistDirections = () =>
+      page.evaluate(() => {
+        const { human } = demo;
+        const sword = human.mesh.getObjectByName('slot1');
+        const axis = sword.position.clone().set(1, 0, 0).transformDirection(sword.matrixWorld);
+        return human.gearFX.sources
+          .filter((s) => s.owner === sword && [8, 10, 12].includes(s.e.bone))
+          .map(({ e, matrix }) => {
+            if (!e.local || e.follow) return false;
+            const direction = axis.clone().fromArray(e.gravity).transformDirection(matrix);
+            const end = e.position[0] + Math.hypot(...e.gravity) * e.life ** 2 * 0.5;
+            return direction.dot(axis) > 0.999 && Math.abs(end - 1.58) < 0.01;
+          });
+      });
+    assert.deepEqual(await mistDirections(), [true, true, true]);
     const closeup = async () =>
       page.evaluate(() => {
         const { human, renderer, scene, cam } = demo;
@@ -143,6 +161,7 @@ try {
     await page.waitForTimeout(300);
     const second = await check();
     assert.notDeepEqual(first[5], second[5]);
+    assert.deepEqual(await mistDirections(), [true, true, true]);
     assert(second[3].every((n) => n > 0));
     writeFileSync('.cache/frost-swing.jpg', Buffer.from(await closeup(), 'base64'));
     console.log('Weapon sources', second[3]);

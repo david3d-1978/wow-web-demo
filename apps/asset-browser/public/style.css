@@ -363,6 +363,10 @@ i.map {
 .item[aria-current='true'] small {
   color: #86cabd;
 }
+.item .wmo-file {
+  color: #b7c6dc;
+  font-family: Consolas, monospace;
+}
 .item > svg {
   width: 14px;
   color: #8394aa;
@@ -452,6 +456,50 @@ footer button svg {
   color: #b9c4d2;
   font-size: 12px;
 }
+#weatherPanel {
+  position: absolute;
+  right: 70px;
+  top: 22px;
+  z-index: 9;
+  width: min(225px, calc(100% - 80px));
+  background: #111a28f5;
+  border: 1px solid #ffffff26;
+  border-radius: 12px;
+  padding: 14px;
+  box-shadow: 0 8px 30px #050c164d;
+  font-size: 13px;
+}
+#weatherPanel:not([hidden]) {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 12px 6px;
+}
+#weatherPanel :is(input, select, label) {
+  grid-column: 1 / -1;
+  accent-color: var(--accent);
+  min-width: 0;
+}
+#weatherPanel label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+#windowSun {
+  grid-column: 1 / -1;
+  color: #ffe1a6;
+  background: #63442866;
+  border: 1px solid #c3935066;
+  border-radius: 6px;
+  padding: 7px;
+}
+#windowSun:hover {
+  background: #87582988;
+}
+#weatherPanel output {
+  margin-left: auto;
+  color: var(--accent);
+  font: 12px/20px monospace;
+}
 #tools {
   display: grid;
   position: absolute;
@@ -473,6 +521,396 @@ footer button svg {
 #tools button[aria-pressed='true'] {
   color: var(--accent);
   background: #254340;
+}
+#decorBar {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  top: 83px;
+  left: 23px;
+  padding: 3px 8px 3px 3px;
+  border-radius: 9px;
+  border: 1px solid #a2ccda24;
+  background: #101925db;
+  font-size: 12px;
+  color: #c7d6e8;
+  gap: 6px;
+}
+#decorBar:has(#decor[hidden]):has(#tourPanel[hidden]) {
+  display: none;
+}
+#decor[aria-pressed='true'] {
+  background: #264444;
+}
+#decorBar:has(#decor[aria-pressed='false']) {
+  padding-right: 3px;
+  gap: 0;
+}
+#decorStats {
+  font-variant-numeric: tabular-nums;
+}
+.walking:not(.immersive) #decorBar,
+.walking #decor {
+  display: none;
+}
+#stage.immersive #decorBar {
+  top: 58px;
+  padding: 5px 9px;
+}
+#tourPanel {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding-left: 6px;
+  border-left: 1px solid #61728775;
+}
+#tourPanel button {
+  padding: 4px 7px;
+}
+#tourPanel button[aria-pressed='true'] {
+  background: #264444;
+}
+#tourPanel button[aria-pressed='false'] {
+  text-decoration: line-through;
+}
+#tourSource:not([disabled]) {
+  border: 1px solid #65807d;
+}
+#tourSource:disabled {
+  opacity: 1;
+  color: #8befd7;
+}
+#tourCount {
+  font-weight: 500;
+}
+#residents {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+#residents span {
+  position: absolute;
+  transform: translate(-50%, -100%);
+  color: #8cff81;
+  font: 600 14px/1.3 system-ui, sans-serif;
+  white-space: nowrap;
+  text-shadow: 0 1px 2px #000, 0 0 4px #000, 0 0 6px #000;
+}
+#residents .hostile {
+  color: #ffb06e;
+}
+#stage.immersive #decorBar {
+  z-index: 1;
+}
+@media (max-width: 1150px) {
+  #stage.immersive #decorStats {
+    display: none;
+  }
+  #tourPanel {
+    border-left: none;
+    padding-left: 0;
+  }
+}
+#tourMap, #tourShow {
+  position: absolute;
+  z-index: 2;
+  top: 76px;
+  right: 16px;
+  border: 1px solid #91abbd66;
+  background: #101b28f5;
+  box-shadow: 0 8px 28px #0007, inset 0 1px #ffffff12;
+  color: #c6dbe3;
+  border-radius: 12px;
+}
+#tourMap {
+  width: clamp(196px, 16vw, 236px);
+  padding: 5px;
+}
+#tourMap.wide {
+  width: min(480px, 95%, 62vh);
+  max-width: calc(100% - 10px);
+  top: 50%;
+  right: 50%;
+  transform: translate(50%, -50%);
+}
+#tourShow {
+  padding: 9px;
+}
+#tourMap button, #tourShow {
+  display: grid;
+  place-items: center;
+}
+#tourMap button {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border-radius: 6px;
+}
+#tourMap button:hover, #tourMap button[aria-pressed='true'] {
+  color: #8effde;
+  background: #295050;
+}
+.tour-map-head, .tour-legend {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0 1px 5px 5px;
+}
+#tourMap svg {
+  width: 16px;
+  height: 16px;
+}
+#tourLevel {
+  flex: 1;
+  font-weight: 600;
+  font-size: 13px;
+  background: #121e2a;
+}
+#tourChart {
+  position: relative;
+  border: 1px solid #8f805680;
+  border-radius: 7px;
+  overflow: hidden;
+  background: radial-gradient(#243847, #0d151f);
+}
+#tourCanvas {
+  width: 100%;
+  aspect-ratio: 1;
+  display: block;
+  touch-action: none;
+  cursor: crosshair;
+}
+#tourCanvas:active {
+  cursor: grabbing;
+}
+#tourCanvas[aria-busy='true'] {
+  cursor: wait;
+}
+.tour-zoom {
+  position: absolute;
+  bottom: 5px;
+  right: 5px;
+  border-radius: 7px;
+  background: #09111fd9;
+  box-shadow: 0 0 0 1px #8299aa55;
+}
+.tour-legend {
+  font-size: 11px;
+  justify-content: space-between;
+  padding: 5px 4px 0;
+  color: #a7bfd0;
+}
+.tour-legend span:first-child::before {
+  content: '◆ ';
+  color: #ffbd44;
+}
+#tourNearby::before {
+  content: '● ';
+  color: #81ffae;
+}
+#tourMapTip {
+  position: absolute;
+  bottom: 5px;
+  left: 6px;
+  pointer-events: none;
+  color: #f5fff6;
+  font-size: 12px;
+  background: #08141cf0;
+  border-radius: 6px;
+  padding: 3px 7px;
+  max-width: calc(100% - 44px);
+}
+@media (max-width: 1220px) {
+  #tourMap, #tourShow {
+    top: 102px;
+    right: 10px;
+  }
+}
+@media (max-height: 680px), (max-width: 800px) {
+  #tourMap.wide {
+    width: min(94%, 38vh);
+    min-width: 204px;
+  }
+}
+@media (max-width: 930px) {
+  #tourMap:not(.wide) {
+    width: 144px;
+    padding: 3px;
+    right: 6px;
+  }
+  #tourMap:not(.wide) .tour-map-head {
+    gap: 1px;
+    padding: 0 0 3px;
+  }
+  #tourMap:not(.wide) #tourLevel {
+    font-size: 11px;
+  }
+  #tourMap:not(.wide) .tour-map-head i,
+  #tourMap:not(.wide) .tour-legend,
+  #tourMap:not(.wide) .tour-zoom {
+    display: none;
+  }
+  #tourMap:not(.wide) button {
+    width: 22px;
+    height: 24px;
+  }
+}
+#viewport.picking canvas {
+  cursor: crosshair;
+}
+.waypoint, #pickHint {
+  position: absolute;
+  pointer-events: none;
+  background: #0d1728ed;
+  color: #ffda88;
+  border: 1px solid #f9cb726b;
+  box-shadow: 0 3px 12px #08111b70;
+  border-radius: 8px;
+  padding: 2px 9px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  transform: translate(-50%, -100%);
+}
+#startLabel, #pickHint {
+  color: #8fffe3;
+  border-color: #64ebd473;
+}
+#pickHint {
+  bottom: 108px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 6px 12px;
+}
+#startTools {
+  display: flex;
+  align-items: center;
+  padding-right: 4px;
+  border-right: 1px solid #ffffff26;
+}
+#walkBar #pickStart {
+  padding: 0 12px;
+  gap: 5px;
+}
+#pickStart[aria-pressed='true'], #startTools:has(#clearStart:not([hidden])) #pickStart {
+  color: #88ffe2;
+  background: #214748;
+}
+#walkBar #lowerStart {
+  padding: 0 8px;
+  gap: 3px;
+  color: #8fffe3;
+}
+#walkBar #clearStart {
+  padding: 0 5px;
+  height: 28px;
+}
+#walkBar {
+  position: absolute;
+  bottom: 54px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px;
+  border-radius: 13px;
+  background: #0e1725e8;
+  border: 1px solid #9edfd946;
+  box-shadow: 0 6px 22px #030a1480;
+  white-space: nowrap;
+}
+#walkBar button {
+  border-radius: 9px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 36px;
+  color: #e2effb;
+  padding: 0 17px;
+  font-weight: 600;
+}
+#walkBar:has(#immersive:not([hidden])) #walk {
+  background: transparent;
+  color: #deebf7;
+  min-width: auto;
+}
+#walkBar:has(#immersive:not([hidden])) #walk:hover {
+  background: #253345;
+}
+#walkBar #immersive,
+#walkBar #walk {
+  min-width: 120px;
+  background: linear-gradient(120deg, #8befd7, #48c7bc);
+  color: #102c34;
+}
+#walkBar #immersive:hover,
+#walkBar #walk:hover {
+  filter: brightness(1.12);
+}
+@media (max-width: 1030px) {
+  #walkBar:has(#lowerStart:not([hidden])) #startTools {
+    position: absolute;
+    bottom: calc(100% + 4px);
+    left: 50%;
+    transform: translateX(-50%);
+    background: #0e1725ed;
+    padding: 3px;
+    border: 1px solid #9edfd946;
+    border-radius: 12px;
+  }
+  #stage:has(#lowerStart:not([hidden])) #pickHint {
+    bottom: 154px;
+  }
+  #walkBar #walk, #walkBar #immersive, #walkBar #pickStart {
+    padding: 0 8px;
+    gap: 4px;
+    min-width: auto;
+    font-size: 12px;
+  }
+}
+#walkLoading {
+  padding: 0 12px;
+  color: #99f1df;
+}
+#walkHint {
+  position: absolute;
+  bottom: 0;
+  width: 100%;
+  padding: 18px 10px 10px;
+  background: linear-gradient(transparent, #050c18cc);
+  pointer-events: none;
+  text-align: center;
+  font-size: 12px;
+  color: #f1f7fc;
+  text-shadow: 0 1px 3px #000, 0 0 5px #000;
+}
+#stage.walking #walkBar {
+  bottom: 44px;
+  left: auto;
+  right: 16px;
+  transform: none;
+}
+#stage.walking #walkBar button {
+  height: 30px;
+  padding: 0 12px;
+}
+#stage.walking #walkExit {
+  color: #8befd7;
+}
+#stage.walking #tools {
+  grid-auto-flow: column;
+}
+#stage.walking #weatherPanel {
+  right: 16px;
+  top: 76px;
+}
+.walking #hint,
+.walking #tools button:not(#expand):not(#weatherToggle),
+.walking #sub {
+  display: none;
 }
 #hint {
   position: absolute;
@@ -709,6 +1147,13 @@ dd {
   cursor: pointer;
   color: var(--accent);
 }
+.source-texture {
+  color: var(--accent);
+  padding: 4px 0;
+}
+.source-texture:hover {
+  text-decoration: underline;
+}
 .row.path {
   display: block;
   color: #c9d2df;
@@ -830,6 +1275,11 @@ dd {
 .more {
   width: 100%;
   color: var(--accent);
+}
+body:has(#walkBar:not([hidden])) #toast {
+  top: 76px;
+  bottom: auto;
+  pointer-events: none;
 }
 #toast {
   position: fixed;
@@ -986,3 +1436,8 @@ body.expanded #workspace {
     height: 100dvh;
   }
 }
+
+#voicePanel { padding: 12px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+#voiceClips { display: flex; gap: 5px; flex-wrap: wrap; margin-top: 9px; }
+#voiceClips button { padding: 5px 9px; background: #22313e; border-radius: 5px; font-size: 12px; }
+#voiceClips button:hover, #voiceClips button[aria-pressed='true'] { color: var(--accent); background:#21423e; }

@@ -1,39 +1,9 @@
 import * as T from '/three/three.module.js';
 
+import { saddlePosition, releaseRig } from '/engine/animation/riding.js';
+
 const $ = (id) => document.getElementById(id);
 const up = new T.Vector3(0, 0, 1);
-
-export function saddlePosition(rig, out) {
-  const seat = rig.mountInfo?.seat;
-  if (!seat) return rig.seat.getWorldPosition(out);
-  return rig.seat.localToWorld(out.fromArray(seat.offset));
-}
-
-export function configureRide(h, rig, human) {
-  const info = rig.mountInfo;
-  if (!info) return;
-  const { actions, seat } = info;
-  const size = 1 / info.scale;
-  const relative =
-    !seat || seat.height < 0.6 ? size : T.MathUtils.clamp(size, seat.height / 2.05, seat.height / 1.28);
-  h.scale = 1 / T.MathUtils.clamp(relative, 0.38, 4);
-  h.actions = actions;
-  const pose = info.pose ?? 91;
-  h.posture = human.duration(pose) ? pose : 91;
-  if (h.airSpeed) {
-    const hover = actions.hover ?? actions.fly ?? actions.stand;
-    const fly = actions.fly ?? actions.hover ?? actions.run;
-    h.flight = [hover, fly, actions.left ?? fly, actions.right ?? fly];
-  }
-}
-
-export function releaseRig(rig) {
-  if (!rig) return;
-  rig.mesh.removeFromParent();
-  rig.mixer.stopAllAction();
-  rig.mixer.uncacheRoot(rig.mesh);
-  rig.mesh.skeleton.dispose();
-}
 
 // The stable shares the wardrobe canvas. Only one preview rig and one
 // independent copy of the current character may be attached at a time.
@@ -100,11 +70,11 @@ export function showcase(human, state) {
     if (!horse) return;
     phase = name;
     const id = motion(name);
-    horse.play(id);
+    horse.play(id, name === 'summon');
     remaining = horse.duration(id);
     // Size from the posed body and the rider, not the model's bind pose.
     // Some wings have very long tips; keep the saddle legible by default.
-    horse.mixer.update(0.12);
+    if (name !== 'summon') horse.mixer.update(0.12);
     horse.mesh.updateMatrixWorld(true);
     const high = rider
       ? saddlePosition(horse, new T.Vector3()).z -
@@ -125,7 +95,10 @@ export function showcase(human, state) {
     horse = mount = null;
     rider?.disposePreview();
     rider = null;
-    for (const b of choices) b.disabled = true;
+    for (const b of choices) {
+      b.disabled = true;
+      if (b.dataset.ride === 'summon') b.hidden = true;
+    }
     renderer.renderLists.dispose();
     renderer.clear();
   }
@@ -145,14 +118,15 @@ export function showcase(human, state) {
     }
     for (const b of choices) {
       const name = b.dataset.ride;
-      b.disabled = (!h.airSpeed && !['stand', 'run'].includes(name)) || !horse.duration(motion(name));
+      b.disabled = (!h.airSpeed && !['stand', 'run', 'summon'].includes(name)) || !horse.duration(motion(name));
+      if (name === 'summon') b.hidden = b.disabled;
     }
     choose('stand');
   }
   function render(dt) {
     if (!horse) return;
     remaining -= dt;
-    if (remaining <= 0 && (phase === 'takeoff' || phase === 'land'))
+    if (remaining <= 0 && ['takeoff', 'land', 'summon'].includes(phase))
       choose(phase === 'takeoff' ? 'fly' : 'stand');
     const flight = phase === 'hover' || phase === 'fly';
     const t = T.MathUtils.smoothstep(1 - remaining / (horse.duration(motion(phase)) || 1), 0, 1);

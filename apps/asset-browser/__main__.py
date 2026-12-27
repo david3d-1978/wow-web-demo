@@ -12,14 +12,33 @@ from urllib.parse import urlsplit, parse_qs
 
 from engine import ROOT
 from engine.inspection.english_names import labels
+from engine.inspection.atmosphere import sample as sample_sky, asset as sky_asset
+from engine.inspection.world_population import placement as sky_placement
+from engine.inspection.world_population import (
+    population,
+    actor_packet,
+    outdoor_map,
+    outdoor_cell,
+)
+from engine.inspection.world_index import INDEX as WORLD_INDEX
+from engine.inspection.residents import LOOKS as RESIDENTS, resident_packet
 from engine.inspection.asset_catalog import Catalog, TYPES, inspect_file, locate
-from engine.inspection.asset_preview import preview, body_image, ARMORY, weapon
+from engine.inspection.mount_sources import browser_sources, LABELS as MOUNT_SOURCES
+from engine.inspection.asset_preview import (
+    preview,
+    body_image,
+    ARMORY,
+    weapon,
+    doodad_packet,
+)
 from .asset_maps import Maps, texture_batch
 from engine.casc.cache import ByteLRU
 from engine.casc.archive import build, game, read, index
 from engine.formats.blp import decode_blp
 from engine.assets.prepare import webp
 from engine.assets import raid_sets
+from engine.inspection import weapons
+from engine.inspection import rides, mount_audio, wmo_audio, scene_audio
 from engine.formats.binary import u
 from engine.casc.client import locate as client_info
 
@@ -37,9 +56,25 @@ FILES = {
     "/style.css": "apps/asset-browser/public/style.css",
     "/app.js": "apps/asset-browser/public/app.js",
     "/sets.html": "apps/asset-browser/public/sets.html",
+    "/weapons": "apps/asset-browser/public/weapons.html",
+    "/weapons.js": "apps/asset-browser/public/weapons.js",
+    "/weapons.css": "apps/asset-browser/public/weapons.css",
+    "/studio.js": "apps/asset-browser/public/studio.js",
     "/sets.js": "apps/asset-browser/public/sets.js",
     "/sets.css": "apps/asset-browser/public/sets.css",
     "/gear-controls.js": "apps/asset-browser/public/gear-controls.js",
+    "/tour-audio.js": "apps/asset-browser/public/tour-audio.js",
+    "/population.js": "apps/asset-browser/public/population.js",
+    "/residents.js": "apps/asset-browser/public/residents.js",
+    "/interior.js": "apps/asset-browser/public/interior.js",
+    "/scene-textures.js": "apps/asset-browser/public/scene-textures.js",
+    "/waypoints.js": "apps/asset-browser/public/waypoints.js",
+    "/atmosphere.js": "apps/asset-browser/public/atmosphere.js",
+    "/tour-map.js": "apps/asset-browser/public/tour-map.js",
+    "/travel.js": "apps/asset-browser/public/travel.js",
+    "/travel.css": "apps/asset-browser/public/travel.css",
+    "/map-walk.js": "apps/asset-browser/public/map-walk.js",
+    "/walk.js": "apps/asset-browser/public/walk.js",
     "/fitting.js": "apps/asset-browser/public/fitting.js",
     "/model-data.js": "apps/asset-browser/public/model-data.js",
     "/viewer.js": "apps/asset-browser/public/viewer.js",
@@ -117,6 +152,21 @@ class Browser:
 
     def api(self, path, args):
         db = self.db
+        if path == "/api/atmosphere":
+            point = tuple(float(args[axis]) for axis in "xyz") if "x" in args else None
+            if args.get("local") == "1":
+                result = sample_sky(
+                    int(args["id"]), placement=lambda fid: sky_placement(fid, point)
+                )
+                if point and result["originHeight"]:
+                    result["originHeight"] -= point[2]
+                return result
+            return sample_sky(int(args["id"]), point, placement=sky_placement)
+        if path in ("/api/grade", "/api/skybox"):
+            kind, fid = path[5:], int(args["id"])
+            return "application/octet-stream", self.cached(
+                (kind, fid), lambda: sky_asset(kind, fid)
+            )
         if path == "/api/status":
             return dict(
                 version=self.version,
@@ -135,13 +185,25 @@ class Browser:
             return dict(names=self.translations(large))
         if path == "/api/raids":
             return dict(raid_sets.journal(), weapons=list(ARMORY.values()))
+        if path == "/api/weapons":
+            return weapons.journal(db).search(args, page)
         if path == "/api/weapon":
             key = args.get("key", "")
             if key not in ARMORY:
-                raise ValueError("无效的武器或盾牌")
+                book = weapons.journal(db)
+                item = book.detail(key)
+                if not item["file"]:
+                    raise ValueError("当前外观缺少可用模型")
+                d = book.displays[item["display"]]
+                return "application/octet-stream", self.cached(
+                    ("weapon-display", item["display"]),
+                    lambda: weapon(key, d, book),
+                )
             return "application/octet-stream", self.cached(
                 ("weapon", key), lambda: weapon(key)
             )
+        if path == "/api/mount-source":
+            return dict(records=browser_sources(int(args["display"])))
         if path == "/api/search":
             kind = args.get("type", "all")
             query = args.get("q", "").strip()
@@ -150,7 +212,98 @@ class Browser:
             alternate = args.get("lang") == (
                 "en" if index.locale == "zhCN" else "zh-CN"
             )
+            if kind == "mount":
+                source = args.get("source", "")
+                if (
+                    source
+                    and source not in MOUNT_SOURCES
+                    and source not in ("unknown", "other")
+                ):
+                    raise ValueError("搜索条件无效")
+                favorites = None
+                if "pins" in args:
+                    favorites = frozenset(
+                        int(i) for i in args["pins"].split(",") if i.isdecimal()
+                    )
+                return db.search(query, kind, page, alternate, source, favorites)
             return db.search(query, kind, page, alternate)
+        if path == "/api/outdoor":
+            mid = outdoor_map(int(args["wdt"]))
+            if mid is None:
+                return []
+            i, j = int(args["i"]), int(args["j"])
+            return "application/json", self.cached(
+                ("outdoor", WORLD_INDEX.stat().st_mtime_ns, mid, i, j),
+                lambda: json_bytes(outdoor_cell(i, j, map_id=mid)),
+            )
+        if path == "/api/population":
+            return population(int(args["id"]))
+        if path == "/api/resident":
+            kind = args.get("kind")
+            if kind and kind.startswith("db."):
+                return "application/octet-stream", self.cached(
+                    ("world-actor", WORLD_INDEX.stat().st_mtime_ns, kind),
+                    lambda: actor_packet(kind),
+                )
+            if kind not in RESIDENTS:
+                raise ValueError("无效的场景角色")
+            return "application/octet-stream", self.cached(
+                ("resident", kind), lambda: resident_packet(db, kind)
+            )
+        if path == "/api/doodads":
+            keys = args["ids"].split(",")
+            if len(keys) > 64 or any(not re.fullmatch(r"[0-9]{1,10}", k) for k in keys):
+                raise ValueError("摆件批次无效")
+            ids = tuple(sorted({int(k) for k in keys}))
+            return "application/octet-stream", self.cached(
+                ("doodads", ids), lambda: doodad_packet(ids)
+            )
+        if path == "/api/voices":
+            return scene_audio.profiles(args["keys"])
+        if path == "/api/sites":
+            return scene_audio.sites(
+                int(args["wdt"]), int(args["col"]), int(args["row"])
+            )
+        if path == "/api/ride-sound":
+            return mount_audio.profile(int(args["display"]), int(args.get("mount", 0)))
+        if path == "/api/zone-music":
+            return wmo_audio.playlist(
+                int(args["area"]),
+                int(args["root"]),
+                int(args["group"]),
+                args["inn"] == "1",
+            )
+        if path == "/api/travel":
+            return dict(
+                entries=[
+                    {
+                        k: row[k]
+                        for k in (
+                            "id",
+                            "display",
+                            "file",
+                            "label",
+                            "alias",
+                            "flying",
+                            "mode",
+                        )
+                    }
+                    for row in rides.travel_mounts().values()
+                    if not row["locked"]
+                ]
+            )
+        if path in ("/api/travel-mount", "/api/travel-icon"):
+            key = args.get("key", "")
+            row = rides.travel_mounts().get(key)
+            if not row or row["locked"]:
+                raise ValueError("当前坐骑资源不可用")
+            if path == "/api/travel-icon":
+                return "image/webp", self.cached(
+                    ("travel-icon", key), lambda: rides.icon(row)
+                )
+            return "application/octet-stream", self.cached(
+                ("travel-mount", key), lambda: rides.packet(row)
+            )
         if path == "/api/map-textures":
             size = 128 if args.get("dense") == "1" else 256
             return "application/octet-stream", texture_batch(
@@ -159,7 +312,9 @@ class Browser:
         fid = int(args["id"])
         locate(fid)
         if path == "/api/map":
-            return self.maps.manifest(fid)
+            manifest = self.maps.manifest(fid)
+            manifest["populationMap"] = outdoor_map(manifest["id"])
+            return manifest
         if path == "/api/tile":
             col, row = int(args["col"]), int(args["row"])
             return "application/octet-stream", self.cached(
@@ -205,7 +360,8 @@ class Browser:
             rider = args.get("rider") == "1"
             display = int(args.get("mount", 0))
             raid = int(args.get("raid", 0))
-            key = ("model", fid, group, anim, override, rider, display, raid)
+            walking = args.get("walk") == "1"
+            key = ("model", fid, group, anim, override, rider, display, raid, walking)
             return "application/octet-stream", self.cached(
                 key,
                 lambda: preview(
@@ -215,6 +371,7 @@ class Browser:
                     anim,
                     override,
                     rider=rider,
+                    walking=walking,
                     display=display,
                     raid=raid,
                 ),
@@ -249,6 +406,19 @@ class Browser:
 
 
 class Handler(BaseHTTPRequestHandler):
+    # Browsing a city while switching kits and mounts can involve hundreds
+    # of short texture requests. Reuse loopback sockets and expire idle ones.
+    protocol_version = "HTTP/1.1"
+    disable_nagle_algorithm = True
+    timeout = 15
+
+    def handle_one_request(self):
+        try:
+            super().handle_one_request()
+        except (ConnectionAbortedError, ConnectionResetError, BrokenPipeError):
+            # Switching maps can discard idle keep-alive sockets on Windows.
+            self.close_connection = True
+
     def log_message(self, *args):
         pass
 

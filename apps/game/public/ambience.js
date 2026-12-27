@@ -15,8 +15,8 @@ export function ambience(audio) {
     source.connect(gain).connect(bus);
     return { source, gain: gain.gain };
   }
-  async function change(slot, key, volume, bus) {
-    if (slot.key === key) {
+  async function change(slot, key, volume, bus, override = null) {
+    if (slot.key === key && slot.override === override) {
       if (slot.clip && slot.volume !== volume) {
         slot.clip.gain.setTargetAtTime(volume, bus.context.currentTime, 0.4);
         slot.volume = volume;
@@ -26,8 +26,15 @@ export function ambience(audio) {
     slot.controller?.abort();
     const controller = (slot.controller = new AbortController());
     slot.key = key;
+    slot.override = override;
     try {
-      const clip = key ? await load(key, bus, controller.signal) : null;
+      let clip;
+      try {
+        clip = key ? await load(override ?? key, bus, controller.signal) : null;
+      } catch (e) {
+        if (!override || controller.signal.aborted) throw e;
+        clip = await load(key, bus, controller.signal);
+      }
       if (controller.signal.aborted) return;
       const now = bus.context.currentTime;
       if (slot.clip) {
@@ -61,14 +68,15 @@ export function ambience(audio) {
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) clear();
   });
-  function update(now, zone, rain, sheltered) {
+  function update(now, zone, rain, sheltered, override) {
     const bus = audio.mixer;
     if (!bus || bus.context.state !== 'running' || document.hidden) return;
     if (!bus.gain.value) {
       clear();
       return;
     }
-    change(area, zone, sheltered && zone !== 'inn' ? 0.32 : 0.51, bus);
+    const indoorBed = ['inn', 'deadmines', 'cave'].includes(zone);
+    change(area, zone, sheltered && !indoorBed ? 0.14 : 0.51, bus, override);
     change(weather, rain, sheltered ? 0.12 : 0.43, bus);
     if (!rain) thunderAt = Infinity;
     if (now >= thunderAt) {

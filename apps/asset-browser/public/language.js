@@ -1,5 +1,17 @@
 import { messages, aliases } from './english.js';
 
+// All workbench pages share this module. Preserve select-all in text editors.
+document.addEventListener('keydown', (e) => {
+  if (
+    (e.ctrlKey || e.metaKey) &&
+    e.key.toLowerCase() === 'a' &&
+    !e.target.isContentEditable &&
+    !e.target.matches?.('input,textarea')
+  )
+    e.preventDefault();
+});
+document.addEventListener('contextmenu', (e) => e.preventDefault(), true);
+
 const key = 'casc-language';
 const nativeEnglish = document.documentElement.dataset.client?.startsWith('en');
 const defaultLanguage = nativeEnglish ? 'en' : 'zh-CN';
@@ -8,7 +20,15 @@ const chineseNames = new Map();
 const originals = new WeakMap();
 const names = new Map(Object.entries(aliases));
 const han = /[\u3400-\u9fff]/;
-const bind = (raw) => han.test(raw) || (reverse && /[a-z]/i.test(raw));
+// Explicit bilingual labels stay paired when the user switches language.
+// They must not be passed through the shared text-to-alias dictionary.
+export class Bilingual {
+  constructor(zh, en) {
+    this.zh = zh;
+    this.en = en;
+  }
+}
+const bind = (raw) => raw instanceof Bilingual || han.test(raw) || (reverse && /[a-z]/i.test(raw));
 const normal = (s) => s.trim().replace(/\s+/g, ' ');
 function preference() {
   try {
@@ -82,6 +102,7 @@ export function en(value) {
 // Keep the original strings on live DOM nodes only. Replacing a list releases
 // its bindings. Changing language never restarts the renderer or the selection.
 function display(raw) {
+  if (raw instanceof Bilingual) return language === 'en' ? raw.en : raw.zh;
   if (language === 'en') return en(raw);
   if (!reverse || !chineseNames.size) return raw;
   return raw
@@ -98,7 +119,7 @@ export function localizedText(value) {
   return node;
 }
 export function ui(el, value) {
-  const raw = String(value ?? '');
+  const raw = value instanceof Bilingual ? value : String(value ?? '');
   if (el.nodeType !== Node.TEXT_NODE) {
     if (!bind(raw)) {
       el.textContent = raw;
@@ -112,7 +133,7 @@ export function ui(el, value) {
   el.data = display(raw);
 }
 export function attr(el, field, value) {
-  const raw = String(value ?? '');
+  const raw = value instanceof Bilingual ? value : String(value ?? '');
   let attrs = originals.get(el);
   if (bind(raw)) {
     if (!attrs) originals.set(el, (attrs = {}));

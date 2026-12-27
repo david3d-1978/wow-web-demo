@@ -44,6 +44,7 @@ export function fitAvatar(bundle, scene, signal) {
     for (const [x, y, h, i] of suit.layers)
       if (maps[i].image?.width > 1) ctx.drawImage(maps[i].image, x, y, 256, h);
     texture.image = body;
+    rig.bodyAtlas = texture;
     texture.needsUpdate = true;
     rig.dress = ({ head }) => {
       const visible = new Set([

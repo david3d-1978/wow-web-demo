@@ -8,6 +8,7 @@
     <link rel="stylesheet" href="/style.css" />
     <link rel="stylesheet" href="/map.css" />
     <link rel="stylesheet" href="/section.css" />
+    <link rel="stylesheet" href="/travel.css" />
     <link rel="stylesheet" href="/language.css" />
     <script type="importmap">
       { "imports": { "three": "/three/three.module.js" } }
@@ -31,7 +32,8 @@
       >
       <nav hidden id="collectionTabs" aria-label="藏品">
         <a id="mountMode" aria-current="page" href="/collections">坐骑</a
-        ><a id="setsMode" href="/sets.html">套装</a>
+        ><a id="setsMode" href="/sets.html">套装</a
+        ><a id="weaponsMode" href="/weapons">武器与盾牌</a>
       </nav>
       <form id="search">
         <i data-icon="search"></i
@@ -39,7 +41,7 @@
           aria-label="搜索资源"
           id="query"
           autocomplete="off"
-          placeholder="搜索中文名、路径或 FileDataID"
+          placeholder="搜索中英文名、路径或 FileDataID"
         /><kbd>Ctrl K</kbd><button type="reset" data-icon="close" title="清空搜索" hidden></button>
       </form>
       <div id="status"><i></i><span>连接中</span><small></small></div>
@@ -52,6 +54,7 @@
           <button id="favs" title="仅看收藏" aria-pressed="false"><i data-icon="star"></i>收藏</button>
         </div>
         <nav id="filters" aria-label="文件类型"></nav>
+        <div id="originFilter" hidden><select id="mountSourceFilter" aria-label="获取方式"></select></div>
         <section id="results" aria-label="搜索结果"></section>
         <footer>
           <span id="page"></span><button title="上一页" id="prev" data-icon="left"></button
@@ -104,7 +107,39 @@
             <h1 id="name"></h1>
             <p id="sub"></p>
           </div>
+          <div id="decorBar" hidden>
+            <button id="decor" aria-pressed="true" title="显示或隐藏 M2 摆件、特效与灯光"><i data-icon="building"></i><span>场景摆件</span></button>
+            <span id="decorStats"></span>
+            <div id="tourPanel" hidden>
+              <button id="tourSource" hidden></button>
+              <button id="tourPeople" aria-pressed="true" title="显示或隐藏附近的角色与生物">
+                <span>居民与生物</span><b id="tourCount">0</b>
+              </button>
+              <button id="tourSound" aria-pressed="true" title="切换背景音乐、环境音和问候声">
+                <i data-icon="audio"></i><span>声音</span>
+              </button>
+            </div>
+          </div>
+          <section id="weatherPanel" hidden aria-label="天气与光照">
+            <strong>天气与光照</strong><output id="lightSource"></output>
+            <select id="skyMode" aria-label="天气模式">
+              <option value="studio">原始预览灯光</option>
+              <option value="auto">自动天气</option>
+              <option value="clear">晴朗</option>
+              <option value="rain">降雨</option>
+              <option value="storm">雷雨</option>
+              <option value="snow">降雪</option>
+              <option value="fog">浓雾</option>
+            </select>
+            <label><input id="skyClock" type="checkbox" /> 本地时间 <output id="skyTime"></output></label>
+            <input type="range" id="skyHour" min="0" max="1439" step="1" value="720" aria-label="时刻" />
+            <label><input id="worldVolume" type="checkbox" checked /> 体积雾与阴影</label>
+            <label><input id="worldGrade" type="checkbox" checked /> 区域调色</label>
+            <label><input id="worldGlow" type="checkbox" /> 场景辉光</label>
+            <button id="windowSun" hidden title="前往二楼窗边，预览晴天 08:15 的阳光">窗边晨光</button>
+          </section>
           <div id="tools">
+            <button id="weatherToggle" title="天气与光照" aria-pressed="false" aria-controls="weatherPanel" data-icon="weather" hidden></button>
             <button id="homeMap" title="返回地块初始视角 (F)" data-icon="reset" hidden></button>
             <button title="重置视角 (F)" data-icon="reset" id="reset"></button>
             <button title="自动旋转" data-icon="spin" id="spin" aria-pressed="false"></button>
@@ -128,12 +163,79 @@
             <span></span><button id="showModel">预览模型 <i data-icon="right"></i></button>
             <button id="unpick" data-icon="close" title="取消选择"></button>
           </div>
+          <div id="residents" aria-hidden="true"></div>
+          <section id="tourMap" aria-label="漫游小地图" hidden>
+            <div class="tour-map-head">
+              <i data-icon="layers"></i>
+              <select id="tourLevel" aria-label="选择楼层"></select>
+              <button id="tourFollow" data-icon="locate" title="跟随角色和楼层" aria-pressed="true"></button>
+              <button id="tourSize" data-icon="expand" title="切换小地图大小" aria-pressed="false"></button>
+              <button id="tourHide" data-icon="minus" title="收起小地图"></button>
+            </div>
+            <div id="tourChart">
+              <canvas id="tourCanvas" width="1" height="1" aria-label="点击小地图传送，拖动平移，滚轮缩放"></canvas>
+              <div id="tourMapTip" hidden></div>
+              <div class="tour-zoom">
+                <button id="tourZoomIn" title="放大" data-icon="plus"></button>
+                <button id="tourZoomOut" title="缩小" data-icon="minus"></button>
+              </div>
+            </div>
+            <div class="tour-legend"><span>入口</span><span id="tourNearby">附近 NPC</span><span>点击传送</span></div>
+          </section>
+          <button id="tourShow" data-icon="map" title="展开小地图" hidden></button>
+          <span id="entryLabel" class="waypoint" hidden>入口</span>
+          <span id="startLabel" class="waypoint" hidden>起点</span>
+          <div id="pickHint" hidden>单击建筑选择起点 · 拖动旋转 · Esc 取消</div>
+          <div id="walkBar" hidden>
+            <div id="startTools">
+              <button id="pickStart" aria-pressed="false" title="选择漫游起点，也可按住 Shift 单击建筑"><i data-icon="pin"></i><span>选点</span></button>
+              <button id="lowerStart" hidden title="在起点下方寻找可站立的楼层"><i data-icon="down"></i><span>下一层</span></button>
+              <button id="clearStart" hidden title="清除选点，使用默认入口" aria-label="清除选点" data-icon="close"></button>
+            </div>
+            <button id="walk" title="仅漫游 WMO 建筑，不加载摆件">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="14" cy="4" r="2" /><path d="m6 13 1-4 5-2 4 5 4 1M12 7l-2 7 5 3 1 5M10 14l-2 5-4 3" />
+              </svg><span>漫游</span>
+            </button>
+            <button id="immersive" title="带着试穿角色探索摆件、动画与室内光照" hidden><i data-icon="sparks"></i><span>沉浸漫游</span></button>
+            <span id="walkLoading" hidden>正在载入角色…</span>
+            <button id="walkReset" hidden>回到入口</button>
+            <button id="walkExit" hidden>退出漫游</button>
+          </div>
+          <div id="walkHint" hidden>W/S 前后 · A/D 转向 · Q/E 横移 · 空格跳跃 · 右键转向 · 滚轮缩放 · Esc 退出</div>
           <div id="hint"></div>
+          <div id="travelBar" hidden>
+            <div id="travelModes">
+              <button data-mode="free" id="travelFree">自由镜头</button>
+              <button data-mode="walk" id="travelWalk">角色漫游</button>
+              <button data-mode="ride" id="travelRide">骑乘</button>
+            </div>
+            <div id="travelSlots" hidden></div>
+            <button id="travelJournal" aria-expanded="false" hidden>坐骑 J</button>
+            <button id="rideSound" data-icon="audio" title="切换坐骑音效" aria-label="坐骑音效" aria-pressed="true" hidden></button>
+            <button id="travelLeave" hidden>下马</button>
+          </div>
+          <section id="travelPicker" hidden aria-label="漫游坐骑">
+            <div><strong>漫游坐骑</strong><button id="travelClose" aria-label="关闭">×</button></div>
+            <div><input type="search" autocomplete="off" id="travelSearch" placeholder="搜索坐骑名称或编号" />
+              <select id="travelType" aria-label="坐骑类型"><option value="">全部类型</option>
+              <option value="ground">地面</option><option value="air">飞行</option></select></div>
+            <div id="travelList"></div>
+            <div><button id="travelPrev" aria-label="上一页">‹</button><span id="travelPage"></span>
+              <button id="travelNext" aria-label="下一页">›</button></div>
+            <small>点击试骑，拖到快捷槽可替换，右键清空。</small>
+          </section>
         </section>
         <div id="flightBar" hidden>
           <div id="layers">
             <button data-layer="land">地形</button><button data-layer="m2">M2</button
             ><button data-layer="wmo">WMO</button><button data-layer="water">水体</button>
+          </div>
+          <div id="mapAudio">
+            <button id="spatialToggle" aria-pressed="true" title="角色与环境音效">环境音</button>
+            <button id="musicToggle" data-icon="audio" title="背景音乐" aria-label="背景音乐"></button>
+            <span id="musicName"></span>
+            <input id="musicVolume" type="range" min="0" max="100" value="20" aria-label="音乐音量" />
           </div>
           <span id="flightStats"></span>
           <select aria-label="飞行速度" id="pace">
@@ -165,6 +267,7 @@
               <option value="0">站姿</option>
             </select>
             <small id="rideStatus" role="status"></small>
+            <button id="mapRide">前往地图试骑</button>
           </div>
           <div id="rideActions" aria-label="坐骑动作"></div>
         </section>
@@ -206,6 +309,11 @@
           <small id="skinSource"></small>
         </section>
         <div id="properties">
+          <section id="voicePanel" hidden>
+            <strong>声音试听</strong>
+            <div id="voiceClips"></div>
+          </section>
+          <section id="mountOrigin" hidden aria-label="获取方式"></section>
           <section id="riderGear" hidden aria-label="骑手试穿">
             <div class="outfitTitle">
               <b>骑手装备</b><label><input id="rideHelm" type="checkbox" checked /> 头盔</label
@@ -243,7 +351,7 @@
       <h2>CASC 资源浏览器</h2>
       <p>
         输入文件名、路径关键词或十进制 ID。多个词用空格分开，例如
-        <code>creature/wolf/ timber</code>。可以用中文名搜索，如
+        <code>creature/wolf/ timber</code>。可以用中英文名搜索，如
         <code>堕落火鹰</code>。共用模型的其他名字可在详情中展开。
       </p>
       <p id="rideHelp" hidden>
